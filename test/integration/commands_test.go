@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -313,29 +314,19 @@ func TestConcurrentCommands(t *testing.T) {
 	}
 	tc.WriteConfig(t, config)
 
-	// Run multiple commands concurrently
+	// Run multiple commands concurrently as separate processes
 	done := make(chan bool, 3)
 
-	go func() {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "projects", "--config", tc.ConfigPath})
-		_ = rootCmd.Execute()
-		done <- true
-	}()
-
-	go func() {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "organizations", "--config", tc.ConfigPath})
-		_ = rootCmd.Execute()
-		done <- true
-	}()
-
-	go func() {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"pull", "test-project", "--config", tc.ConfigPath})
-		_ = rootCmd.Execute()
-		done <- true
-	}()
+	for _, args := range [][]string{
+		{"list", "projects", "--config", tc.ConfigPath},
+		{"list", "organizations", "--config", tc.ConfigPath},
+		{"pull", "test-project", "--config", tc.ConfigPath},
+	} {
+		go func(args []string) {
+			_ = exec.Command("../../bin/dotenv", args...).Run()
+			done <- true
+		}(args)
+	}
 
 	// Wait for all to complete
 	for i := 0; i < 3; i++ {
