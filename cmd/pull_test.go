@@ -15,6 +15,7 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/cmd"
+	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/test/helpers"
 )
 
@@ -27,6 +28,7 @@ const (
 	flagDecrypt            = "--decrypt"
 	pullCommand            = "pull"
 	testContextName        = "test"
+	testOrgSlug            = "test-org"
 	fieldEncrypted         = "encrypted"
 	fieldFormat            = "format"
 	fieldContent           = "content"
@@ -170,17 +172,7 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 
 func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
 	t.Helper()
-	tc.WriteConfig(t, map[string]any{
-		fieldVersion:      "1.0",
-		"current_context": testContextName,
-		"contexts": map[string]any{
-			testContextName: map[string]any{
-				"api_url":      apiURL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	})
+	tc.LoginWithAPIKey(t, testContextName, apiURL, tc.APIKey, &config.OrgInfo{ULID: testOrgSlug, Name: testOrgSlug})
 }
 
 func jsonAPIDocument(resourceType string, attributes map[string]any) map[string]any {

@@ -3,328 +3,273 @@
 package integration_test
 
 import (
-	"bytes"
 	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/cmd"
+	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/test/helpers"
 	"github.com/dotenvcloud/cli/test/mocks"
 )
 
 const (
-	flagConfig            = "--config"
-	flagOutput            = "--output"
-	flagFormat            = "--format"
-	cmdList               = "list"
-	cmdPull               = "pull"
-	cmdExport             = "export"
-	resourceProjects      = "projects"
-	resourceOrganizations = "organizations"
-	testProject           = "test-project"
-	testContext           = "test"
-	devContext            = "dev"
-	testOrg               = "test-org"
-	keyContexts           = "contexts"
-	resourceContexts      = "contexts"
-	cliBinary             = "../../bin/dotenv"
+	flagOutput       = "--output"
+	flagFormat       = "--format"
+	flagForce        = "--force"
+	flagQuiet        = "--quiet"
+	cmdList          = "list"
+	cmdPull          = "pull"
+	cmdPush          = "push"
+	cmdExport        = "export"
+	cmdAccount       = "account"
+	resourceProjects = "projects"
+	resourceOrgs     = "organizations"
+	resourceAccounts = "accounts"
+	formatJSON       = "json"
+	formatYAML       = "yaml"
+	formatTable      = "table"
+	accountDev       = "dev"
+	accountProd      = "prod"
+	accountRenamed   = "development"
+	targetProduction = "production"
+	envOrg           = "env-org"
+	envProjectName   = "Environment Project"
+	invalidAPIKey    = "invalid-key"
+	keyDatabaseURL   = "DATABASE_URL"
+	keyAPIKey        = "API_KEY"
+	keyNew           = "NEW_KEY"
+	valueDatabaseURL = "postgres://localhost/test"
+	valueAPIKey      = "test-api-key"
+	valueNew         = "new_value"
+	cliBinary        = "../../bin/dotenv"
 )
 
-func contextEntry(apiURL, apiKey, organization string) map[string]any {
-	return map[string]any{
-		"api_url":      apiURL,
-		"api_key":      apiKey,
-		"organization": organization,
-	}
-}
+var defaultOrg = &config.OrgInfo{ULID: mocks.DefaultOrgULID, Name: mocks.DefaultOrgName}
 
-func legacyConfig(apiURL, apiKey string) map[string]any {
-	return map[string]any{
-		"version":         "1.0",
-		"current_context": testContext,
-		keyContexts:       map[string]any{testContext: contextEntry(apiURL, apiKey, testOrg)},
-	}
-}
-
-func executeCaptured(t *testing.T, args ...string) string {
+func newWorkspace(t testing.TB) (*helpers.TestConfig, *mocks.MockAPIServer) {
 	t.Helper()
+	tc := helpers.NewTestConfig(t)
+	server := mocks.NewMockAPIServer()
+	t.Cleanup(server.Close)
+	server.RequireAPIKey(tc.APIKey)
+	return tc, server
+}
+
+func newLoggedInWorkspace(t testing.TB) (*helpers.TestConfig, *mocks.MockAPIServer) {
+	t.Helper()
+	tc, server := newWorkspace(t)
+	tc.LoginWithAPIKey(t, accountDev, server.URL, tc.APIKey, defaultOrg)
+	return tc, server
+}
+
+func runCLI(args ...string) error {
 	rootCmd := cmd.NewRootCommand()
 	rootCmd.SetArgs(args)
+	return rootCmd.Execute()
+}
 
-	var stdout bytes.Buffer
-	rootCmd.SetOut(&stdout)
+func runCaptured(t *testing.T, args ...string) string {
+	t.Helper()
+	var err error
+	stdout, stderr := helpers.CaptureOutput(t, func() { err = runCLI(args...) })
+	require.NoError(t, err, stderr)
+	return stdout
+}
 
-	require.NoError(t, rootCmd.Execute())
-	return stdout.String()
+func orgPath(suffix string) string {
+	return "/api/v1/" + mocks.DefaultOrgULID + suffix
+}
+
+func findCall(t *testing.T, server *mocks.MockAPIServer, method, path string) mocks.APICall {
+	t.Helper()
+	for _, call := range server.GetCalls() {
+		if call.Method == method && call.Path == path {
+			return call
+		}
+	}
+	require.Failf(t, "request not received", "%s %s", method, path)
+	return mocks.APICall{}
+}
+
+func readSecretsFile(t *testing.T, path string, unmarshal func([]byte, any) error) map[string]string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var secrets map[string]string
+	require.NoError(t, unmarshal(content, &secrets))
+	return secrets
 }
 
 func TestFullWorkflow(t *testing.T) {
-	t.Skip("legacy: asserts mock fixture text that current commands don't emit; needs rewrite against accounts-based config")
-	tc := helpers.NewTestConfig(t)
-	mockServer := mocks.NewMockAPIServer()
-	defer mockServer.Close()
+	tc, server := newLoggedInWorkspace(t)
 
-	// Step 1: Initialize config
-	t.Run("init", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"init", flagConfig, tc.ConfigPath})
-
-		// Simulate interactive input
-		// In real integration tests, we'd use expect or similar
-		// For now, we'll create the config manually
-		config := legacyConfig(mockServer.URL, tc.APIKey)
-		tc.WriteConfig(t, config)
-	})
-
-	// Step 2: List organizations
 	t.Run("list organizations", func(t *testing.T) {
-		stdout := executeCaptured(t, cmdList, resourceOrganizations, flagConfig, tc.ConfigPath)
-		assert.Contains(t, stdout, "Test Organization")
+		assert.Contains(t, runCaptured(t, cmdList, resourceOrgs, flagFormat, formatTable), mocks.DefaultOrgName)
 	})
 
-	// Step 3: List projects
 	t.Run("list projects", func(t *testing.T) {
-		stdout := executeCaptured(t, cmdList, resourceProjects, flagConfig, tc.ConfigPath)
-		assert.Contains(t, stdout, "Test Project")
+		assert.Contains(t, runCaptured(t, cmdList, resourceProjects, flagFormat, formatTable), mocks.DefaultProjectName)
 	})
 
-	// Step 4: Pull secrets
 	t.Run("pull secrets", func(t *testing.T) {
 		envFile := filepath.Join(tc.TempDir, ".env")
+		runCaptured(t, cmdPull, mocks.DefaultProjectSlug, flagOutput, envFile)
 
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdPull, testProject, flagOutput, envFile, flagConfig, tc.ConfigPath})
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-
-		// Verify file was created
-		assert.FileExists(t, envFile)
-
-		// Check content
 		content, err := os.ReadFile(envFile)
 		require.NoError(t, err)
-		assert.Contains(t, string(content), "DATABASE_URL=postgres://localhost/test")
-		assert.Contains(t, string(content), "API_KEY=test-api-key")
+		assert.Contains(t, string(content), keyDatabaseURL+"="+valueDatabaseURL)
+		assert.Contains(t, string(content), keyAPIKey+"="+valueAPIKey)
 		assert.Contains(t, string(content), "DEBUG=true")
 	})
 
-	// Step 5: Export in different formats
 	t.Run("export json", func(t *testing.T) {
 		jsonFile := filepath.Join(tc.TempDir, "secrets.json")
+		runCaptured(t, cmdExport, mocks.DefaultProjectSlug, flagFormat, formatJSON, flagOutput, jsonFile)
 
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdExport, testProject, flagFormat, "json", flagOutput, jsonFile, flagConfig, tc.ConfigPath})
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-
-		// Verify JSON file
-		assert.FileExists(t, jsonFile)
-
-		var secrets map[string]string
-		content, err := os.ReadFile(jsonFile)
-		require.NoError(t, err)
-
-		err = json.Unmarshal(content, &secrets)
-		require.NoError(t, err)
-
-		assert.Equal(t, "postgres://localhost/test", secrets["DATABASE_URL"])
-		assert.Equal(t, "test-api-key", secrets["API_KEY"])
+		secrets := readSecretsFile(t, jsonFile, json.Unmarshal)
+		assert.Equal(t, valueDatabaseURL, secrets[keyDatabaseURL])
+		assert.Equal(t, valueAPIKey, secrets[keyAPIKey])
 	})
 
-	// Step 6: Export YAML
 	t.Run("export yaml", func(t *testing.T) {
 		yamlFile := filepath.Join(tc.TempDir, "secrets.yaml")
+		runCaptured(t, cmdExport, mocks.DefaultProjectSlug, flagFormat, formatYAML, flagOutput, yamlFile)
 
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdExport, testProject, flagFormat, "yaml", flagOutput, yamlFile, flagConfig, tc.ConfigPath})
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-
-		// Verify YAML file
-		assert.FileExists(t, yamlFile)
-
-		content, err := os.ReadFile(yamlFile)
-		require.NoError(t, err)
-
-		assert.Contains(t, string(content), "DATABASE_URL: postgres://localhost/test")
-		assert.Contains(t, string(content), "API_KEY: test-api-key")
+		secrets := readSecretsFile(t, yamlFile, yaml.Unmarshal)
+		assert.Equal(t, valueDatabaseURL, secrets[keyDatabaseURL])
+		assert.Equal(t, valueAPIKey, secrets[keyAPIKey])
 	})
 
-	// Step 7: Push new secrets
 	t.Run("push secrets", func(t *testing.T) {
-		// Create new env file
 		newEnvFile := filepath.Join(tc.TempDir, ".env.new")
-		helpers.CreateTestEnvFile(t, newEnvFile, map[string]string{
-			"NEW_KEY":     "new_value",
-			"ANOTHER_KEY": "another_value",
-		})
+		helpers.CreateTestEnvFile(t, newEnvFile, map[string]string{keyNew: valueNew})
+		pushed, err := os.ReadFile(newEnvFile)
+		require.NoError(t, err)
 
-		// Note: Push command would need proper implementation
-		// For now, we'll just test the command runs
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"push", testProject, newEnvFile, flagConfig, tc.ConfigPath})
+		runCaptured(t, cmdPush, mocks.DefaultProjectSlug+"/"+targetProduction, newEnvFile, flagForce)
 
-		// This might fail if push is not fully implemented
-		// For integration test, we're checking it doesn't panic
-		_ = rootCmd.Execute()
+		var body dotenv.StoreSecretsRequest
+		require.NoError(t, json.Unmarshal(findCall(t, server, http.MethodPost, orgPath("/secrets/store")).Body, &body))
+		assert.Equal(t, mocks.DefaultProjectSlug, body.Project)
+		assert.Equal(t, targetProduction, body.Target)
+		decrypted, err := dotenv.DecryptWithProjectKey(body.Content, mocks.DefaultEncryptionKey)
+		require.NoError(t, err)
+		assert.Equal(t, string(pushed), decrypted)
+	})
+
+	t.Run("pull merges pushed target level", func(t *testing.T) {
+		jsonFile := filepath.Join(tc.TempDir, "production.json")
+		runCaptured(t, cmdPull, mocks.DefaultProjectSlug+"/"+targetProduction, flagFormat, formatJSON, flagOutput, jsonFile)
+
+		secrets := readSecretsFile(t, jsonFile, json.Unmarshal)
+		assert.Equal(t, valueNew, secrets[keyNew])
+		assert.Equal(t, valueDatabaseURL, secrets[keyDatabaseURL])
 	})
 }
 
 func TestContextManagement(t *testing.T) {
-	t.Skip("legacy: 'use' and 'list contexts' subcommands were removed when contexts replaced by accounts")
-	tc := helpers.NewTestConfig(t)
-	mockServer := mocks.NewMockAPIServer()
-	defer mockServer.Close()
+	tc, server := newLoggedInWorkspace(t)
+	prodOrg := &config.OrgInfo{ULID: "01BX5ZZKBKACTAV9WEVGEMMVRZ", Name: "Prod Org"}
+	require.NoError(t, tc.AccountManager(t).CreateWithAPIKey(accountProd, server.URL, "prod-key", prodOrg))
 
-	// Set up initial config
-	config := legacyConfig(mockServer.URL, tc.APIKey)
-	config["current_context"] = devContext
-	config[keyContexts] = map[string]any{devContext: contextEntry(mockServer.URL, tc.APIKey, "dev-org")}
-	tc.WriteConfig(t, config)
+	t.Run("use account", func(t *testing.T) {
+		runCaptured(t, cmdAccount, "use", accountProd)
 
-	// Add production context
-	t.Run("add context", func(t *testing.T) {
-		// This would require implementing context add command
-		// For now, we'll modify the config directly
-		config[keyContexts].(map[string]any)["prod"] = contextEntry(mockServer.URL, "prod-key", "prod-org")
-		tc.WriteConfig(t, config)
-	})
-
-	// Switch context
-	t.Run("use context", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"use", "prod", flagConfig, tc.ConfigPath})
-
-		err := rootCmd.Execute()
+		current, err := tc.AccountManager(t).GetCurrent()
 		require.NoError(t, err)
-
-		// Verify context switched
-		// Would need to read config and check current_context
+		assert.Equal(t, accountProd, current.Name)
 	})
 
-	// List contexts
-	t.Run("list contexts", func(t *testing.T) {
-		stdout := executeCaptured(t, cmdList, resourceContexts, flagConfig, tc.ConfigPath)
+	t.Run("list accounts", func(t *testing.T) {
+		var accounts []struct {
+			Name    string `json:"name"`
+			Current bool   `json:"current"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(runCaptured(t, cmdList, resourceAccounts, flagFormat, formatJSON)), &accounts))
 
-		output := stdout
-		assert.Contains(t, output, "dev")
-		assert.Contains(t, output, "prod")
+		current := map[string]bool{}
+		for _, a := range accounts {
+			current[a.Name] = a.Current
+		}
+		assert.Equal(t, map[string]bool{accountDev: false, accountProd: true}, current)
+	})
+
+	t.Run("rename account", func(t *testing.T) {
+		runCaptured(t, cmdAccount, "rename", accountDev, accountRenamed)
+
+		assert.ElementsMatch(t, []string{accountRenamed, accountProd}, tc.AccountManager(t).List())
 	})
 }
 
 func TestErrorHandling(t *testing.T) {
-	tc := helpers.NewTestConfig(t)
-
-	t.Run("missing config", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdPull, "project", flagConfig, "/non/existent/config.yaml"})
-
-		err := rootCmd.Execute()
-		assert.Error(t, err)
+	t.Run("no account configured", func(t *testing.T) {
+		newWorkspace(t)
+		assert.ErrorContains(t, runCLI(cmdPull, mocks.DefaultProjectSlug), "no accounts configured")
 	})
 
 	t.Run("invalid api key", func(t *testing.T) {
-		mockServer := mocks.NewMockAPIServer()
-		defer mockServer.Close()
+		tc, server := newWorkspace(t)
+		tc.LoginWithAPIKey(t, accountDev, server.URL, invalidAPIKey, defaultOrg)
 
-		// Set up config with invalid key
-		config := legacyConfig(mockServer.URL, "invalid-key")
-		tc.WriteConfig(t, config)
-
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdList, resourceProjects, flagConfig, tc.ConfigPath})
-
-		err := rootCmd.Execute()
-		// Should get unauthorized error
-		assert.Error(t, err)
+		assert.ErrorContains(t, runCLI(cmdList, resourceProjects), "authentication failed")
 	})
 }
 
 func TestEnvironmentVariables(t *testing.T) {
-	t.Skip("legacy: assumes env vars alone bootstrap an account; current CLI needs an account record")
-	tc := helpers.NewTestConfig(t)
-	mockServer := mocks.NewMockAPIServer()
-	defer mockServer.Close()
+	tc, server := newWorkspace(t)
+	t.Setenv(config.EnvAPIKey, tc.APIKey)
+	t.Setenv(config.EnvAPIURL, server.URL)
+	t.Setenv(config.EnvOrganization, envOrg)
+	server.SetProjects(envOrg, []dotenv.Project{{ID: "env-proj", Name: envProjectName, Slug: "env-project"}})
 
-	// Set environment variables
-	helpers.SetEnv(t, map[string]string{
-		"DOTENV_API_KEY":      tc.APIKey,
-		"DOTENV_ORGANIZATION": "env-org",
-		"DOTENV_API_URL":      mockServer.URL,
-	})
+	assert.Contains(t, runCaptured(t, cmdList, resourceProjects, flagFormat, formatTable), envProjectName)
 
-	// Even without config, should work with env vars
-	t.Run("list with env vars", func(t *testing.T) {
-		// Update mock server to expect env-org
-		mockServer.SetProjects("env-org", []dotenv.Project{
-			{
-				ID:   "env-proj",
-				Name: "Environment Project",
-				Slug: "env-project",
-			},
-		})
-
-		stdout := executeCaptured(t, cmdList, resourceProjects)
-		assert.Contains(t, stdout, "Environment Project")
-	})
+	call := findCall(t, server, http.MethodGet, "/api/v1/"+envOrg+"/projects")
+	assert.Equal(t, "Bearer "+tc.APIKey, call.Headers["Authorization"])
+	assert.Empty(t, tc.AccountManager(t).List())
 }
 
 func TestConcurrentCommands(t *testing.T) {
-	tc := helpers.NewTestConfig(t)
-	mockServer := mocks.NewMockAPIServer()
-	defer mockServer.Close()
+	_, server := newLoggedInWorkspace(t)
 
-	// Set up config
-	config := legacyConfig(mockServer.URL, tc.APIKey)
-	tc.WriteConfig(t, config)
-
-	// Run multiple commands concurrently as separate processes
-	done := make(chan bool, 3)
-
-	for _, args := range [][]string{
-		{cmdList, resourceProjects, flagConfig, tc.ConfigPath},
-		{cmdList, resourceOrganizations, flagConfig, tc.ConfigPath},
-		{cmdPull, testProject, flagConfig, tc.ConfigPath},
-	} {
-		go func(args []string) {
-			_ = exec.CommandContext(t.Context(), cliBinary, args...).Run()
-			done <- true
-		}(args)
+	commands := [][]string{
+		{cmdList, resourceProjects},
+		{cmdList, resourceOrgs},
+		{cmdPull, mocks.DefaultProjectSlug},
 	}
-
-	// Wait for all to complete
-	for range 3 {
-		<-done
+	var wg sync.WaitGroup
+	for _, args := range commands {
+		wg.Go(func() {
+			out, err := exec.CommandContext(t.Context(), cliBinary, args...).CombinedOutput()
+			if err != nil {
+				t.Errorf("%v: %v\n%s", args, err, out)
+			}
+		})
 	}
+	wg.Wait()
 
-	// Check that mock server received all requests
-	calls := mockServer.GetCalls()
-	assert.GreaterOrEqual(t, len(calls), 3)
+	findCall(t, server, http.MethodGet, orgPath("/projects"))
+	findCall(t, server, http.MethodGet, "/api/v1/organizations")
+	findCall(t, server, http.MethodGet, orgPath("/"+mocks.DefaultProjectSlug+"/secrets"))
 }
 
 func BenchmarkPullCommand(b *testing.B) {
-	tc := helpers.NewTestConfig(b)
-	mockServer := mocks.NewMockAPIServer()
-	defer mockServer.Close()
-
-	// Set up config
-	config := legacyConfig(mockServer.URL, tc.APIKey)
-	tc.WriteConfig(b, config)
+	newLoggedInWorkspace(b)
 
 	for b.Loop() {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{cmdPull, testProject, flagConfig, tc.ConfigPath})
-		_ = rootCmd.Execute()
+		if err := runCLI(cmdPull, mocks.DefaultProjectSlug, flagQuiet); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

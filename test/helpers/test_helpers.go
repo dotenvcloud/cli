@@ -12,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/ui"
@@ -69,59 +68,19 @@ func NewTestConfig(t testing.TB) *TestConfig {
 	}
 }
 
-// WriteConfig writes a test configuration file.
-//
-// Legacy compatibility: if the supplied config carries the old `contexts`
-// shape, this method translates the first context into the new accounts/
-// account_manager format via the production AccountManager so the CLI under
-// test can authenticate. Tests written for the modern shape pass through
-// unchanged.
-func (tc *TestConfig) WriteConfig(t testing.TB, cfg any) {
-	if m, ok := cfg.(map[string]any); ok {
-		if _, hasContexts := m["contexts"]; hasContexts {
-			tc.writeAccountFromLegacy(t, m)
-			return
-		}
-	}
-
-	data, err := yaml.Marshal(cfg)
-	require.NoError(t, err)
-
-	err = os.WriteFile(tc.ConfigPath, data, 0600)
-	require.NoError(t, err)
-}
-
-func (tc *TestConfig) writeAccountFromLegacy(t testing.TB, m map[string]any) {
-	contexts, _ := m["contexts"].(map[string]any)
-	currentName, _ := m["current_context"].(string)
-	if currentName == "" {
-		for name := range contexts {
-			currentName = name
-			break
-		}
-	}
-
-	ctx, _ := contexts[currentName].(map[string]any)
-	apiURL, _ := ctx["api_url"].(string)
-	apiKey, _ := ctx["api_key"].(string)
-	orgULID, _ := ctx["organization"].(string)
-	if apiKey == "" {
-		apiKey = tc.APIKey
-	}
-
+// AccountManager opens the test account store.
+func (tc *TestConfig) AccountManager(t testing.TB) *config.AccountManager {
 	am, err := config.NewAccountManager(tc.ConfigPath)
 	require.NoError(t, err)
+	return am
+}
 
-	orgInfo := &config.OrgInfo{ULID: orgULID, Name: orgULID}
-	require.NoError(t, am.CreateWithAPIKey(currentName, apiURL, apiKey, orgInfo))
-	require.NoError(t, am.Use(currentName))
-
-	// Some commands (notably `apikeys`) still read the organization via
-	// viper rather than from the active account. Bind via env so those
-	// commands see the same value the account would supply.
-	if orgULID != "" {
-		t.Setenv("DOTENV_ORGANIZATION", orgULID)
-	}
+// LoginWithAPIKey stores an API key account and makes it the current account,
+// as `dotenv login --api-key` does.
+func (tc *TestConfig) LoginWithAPIKey(t testing.TB, name, apiURL, apiKey string, org *config.OrgInfo) {
+	am := tc.AccountManager(t)
+	require.NoError(t, am.CreateWithAPIKey(name, apiURL, apiKey, org))
+	require.NoError(t, am.Use(name))
 }
 
 // WriteFixture writes a fixture file
@@ -178,21 +137,6 @@ func CaptureOutput(_ *testing.T, fn func()) (stdout, stderr string) {
 	os.Stderr = oldStderr
 
 	return string(outBytes), string(errBytes)
-}
-
-// SetEnv sets environment variables and cleans up after test
-func SetEnv(t *testing.T, vars map[string]string) {
-	for k, v := range vars {
-		old := os.Getenv(k)
-		os.Setenv(k, v)
-		t.Cleanup(func() {
-			if old == "" {
-				os.Unsetenv(k)
-			} else {
-				os.Setenv(k, old)
-			}
-		})
-	}
 }
 
 // MockResponse creates a mock HTTP response
