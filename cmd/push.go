@@ -156,7 +156,9 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 // via resolveEncryptionKey; this wrapper adds push's --encrypt=false handling,
 // the proof derivation, and a guard against silently uploading plaintext to a
 // client-managed project.
-func resolvePushEncryptionKey(ctx context.Context, client *dotenv.Client, projectSlug string) (encKey string, keyProof dotenv.KeyProofs, err error) {
+func resolvePushEncryptionKey(
+	ctx context.Context, client *dotenv.Client, projectSlug string,
+) (encKey string, keyProof dotenv.KeyProofs, err error) {
 	if !pushEncrypt {
 		if projectIsClientManaged(ctx, client, projectSlug) {
 			ui.PrintWarningf("--encrypt=false on a client-managed project would upload PLAINTEXT secrets, defeating client-side encryption.")

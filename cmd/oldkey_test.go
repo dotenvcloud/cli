@@ -13,6 +13,8 @@ import (
 
 const oldKeySalt = "AAECAwQFBgcICQoLDA0ODw=="
 
+const stillWrongKey = "still-wrong"
+
 func oldKeyDescriptor() *dotenv.EncryptionKeyVersion {
 	return &dotenv.EncryptionKeyVersion{
 		Version:            "1",
@@ -73,7 +75,7 @@ func TestResolveOldClientKey(t *testing.T) {
 	})
 
 	t.Run("rejects after repeated wrong prompts", func(t *testing.T) {
-		prompt := func() (string, error) { return "still-wrong", nil }
+		prompt := func() (string, error) { return stillWrongKey, nil }
 
 		_, err := resolveOldClientKey("1", hist, sample, nil, prompt)
 		require.Error(t, err)
@@ -84,7 +86,7 @@ func TestResolveOldClientKey(t *testing.T) {
 		withProof := oldKeyDescriptor()
 		withProof.KeyCheck, _ = dotenv.DeriveLegacyKeyProof(correct, oldKeySalt, 1000)
 
-		_, err := resolveOldClientKey("1", withProof, "", []string{"wrong-key"}, func() (string, error) { return "still-wrong", nil })
+		_, err := resolveOldClientKey("1", withProof, "", []string{"wrong-key"}, func() (string, error) { return stillWrongKey, nil })
 		require.Error(t, err)
 		key, err := resolveOldClientKey("1", withProof, "", []string{correct}, noPrompt)
 		require.NoError(t, err)
