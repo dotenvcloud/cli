@@ -33,7 +33,7 @@ const (
 )
 
 // writeJSON encodes v as JSON to w; intended for test-only mock handlers.
-func writeJSON(w http.ResponseWriter, v interface{}) {
+func writeJSON(w http.ResponseWriter, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 	}
@@ -124,13 +124,13 @@ func (m *MockAPIServer) route(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *MockAPIServer) handleListOrganizations(w http.ResponseWriter) {
-	data := make([]interface{}, 0, len(m.organizations))
+	data := make([]any, 0, len(m.organizations))
 	for i := range m.organizations {
 		org := &m.organizations[i]
-		data = append(data, map[string]interface{}{
+		data = append(data, map[string]any{
 			fieldType: resourceTypeOrganizations,
 			fieldID:   org.ID,
-			fieldAttributes: map[string]interface{}{
+			fieldAttributes: map[string]any{
 				fieldULID:      org.ULID,
 				fieldName:      org.Name,
 				fieldSlug:      org.Slug,
@@ -179,13 +179,13 @@ func (m *MockAPIServer) handleListProjects(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	data := make([]interface{}, 0, len(projects))
+	data := make([]any, 0, len(projects))
 	for i := range projects {
 		proj := &projects[i]
-		data = append(data, map[string]interface{}{
+		data = append(data, map[string]any{
 			fieldType: "projects",
 			fieldID:   proj.ID,
-			fieldAttributes: map[string]interface{}{
+			fieldAttributes: map[string]any{
 				fieldULID:           proj.ULID,
 				"organization_id":   proj.OrganizationID,
 				fieldName:           proj.Name,
@@ -223,12 +223,12 @@ func (m *MockAPIServer) handleGetSecrets(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	data := make([]interface{}, 0, len(secrets))
+	data := make([]any, 0, len(secrets))
 	for k, v := range secrets {
-		data = append(data, map[string]interface{}{
+		data = append(data, map[string]any{
 			fieldType: "secrets",
 			fieldID:   fmt.Sprintf("secret-%s", k),
-			fieldAttributes: map[string]interface{}{
+			fieldAttributes: map[string]any{
 				fieldKey: k,
 				"value":  v,
 			},
@@ -276,8 +276,8 @@ func (m *MockAPIServer) handleGetEncryptionKey(w http.ResponseWriter, r *http.Re
 
 	// Mirror the real API: a content-wrapped "managed" descriptor that the SDK
 	// parses. These mock keys are server-managed (the raw key is returned).
-	content, _ := json.Marshal(map[string]interface{}{
-		fieldKey: map[string]interface{}{
+	content, _ := json.Marshal(map[string]any{
+		fieldKey: map[string]any{
 			"managed": "server",
 			fieldKey:  key,
 			"version": 1,
@@ -285,10 +285,10 @@ func (m *MockAPIServer) handleGetEncryptionKey(w http.ResponseWriter, r *http.Re
 	})
 
 	resp := dotenv.JSONAPIResponse{
-		Data: map[string]interface{}{
+		Data: map[string]any{
 			fieldType: "encryption_keys",
 			fieldID:   "key-123",
-			fieldAttributes: map[string]interface{}{
+			fieldAttributes: map[string]any{
 				"content": string(content),
 				"format":  "json",
 			},

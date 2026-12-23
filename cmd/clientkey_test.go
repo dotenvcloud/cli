@@ -39,7 +39,7 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		keyObj := map[string]interface{}{
+		keyObj := map[string]any{
 			"managed":              managedClient,
 			"version":              1,
 			"key_check_salt":       encKeyTestSalt,
@@ -51,11 +51,11 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 			keyObj["managed"] = managedServer
 			keyObj["key"] = key
 		}
-		content, _ := json.Marshal(map[string]interface{}{"key": keyObj})
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"data": map[string]interface{}{
+		content, _ := json.Marshal(map[string]any{"key": keyObj})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"data": map[string]any{
 				"type":       "encryption_keys",
-				"attributes": map[string]interface{}{"content": string(content), "format": formatJSON},
+				"attributes": map[string]any{"content": string(content), "format": formatJSON},
 			},
 		})
 	}))

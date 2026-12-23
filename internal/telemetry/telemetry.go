@@ -2,7 +2,7 @@ package telemetry
 
 // Collector handles telemetry data collection
 type Collector interface {
-	Track(event string, properties map[string]interface{}) error
+	Track(event string, properties map[string]any) error
 	SetEnabled(enabled bool)
 	IsEnabled() bool
 }

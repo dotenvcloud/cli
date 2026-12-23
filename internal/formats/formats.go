@@ -102,7 +102,7 @@ type ParseResult struct {
 	Data     map[string]string
 	Comments map[string]string // Key -> comment mapping
 	Order    []string          // Original key order
-	Metadata map[string]interface{}
+	Metadata map[string]any
 }
 
 // GenerateOptions provides fine-grained control over generation

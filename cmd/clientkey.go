@@ -237,7 +237,7 @@ func resolveOldClientKey(
 	}
 
 	ui.PrintInfof("Key v%s is needed to decrypt this data.", keyVersion)
-	for attempt := 0; attempt < 3; attempt++ {
+	for range 3 {
 		value, err := prompt()
 		if err != nil {
 			return "", fmt.Errorf("old key v%s is required: %w", keyVersion, err)

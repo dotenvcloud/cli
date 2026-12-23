@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -35,10 +36,8 @@ func parseSecretPath(arg string) (project, target, environment string, err error
 	if len(parts) > 3 {
 		return "", "", "", fmt.Errorf("invalid path: use project[/target[/environment]]")
 	}
-	for _, p := range parts {
-		if p == "" {
-			return "", "", "", fmt.Errorf("invalid path %q: empty segment (use project[/target[/environment]])", arg)
-		}
+	if slices.Contains(parts, "") {
+		return "", "", "", fmt.Errorf("invalid path %q: empty segment (use project[/target[/environment]])", arg)
 	}
 	project = parts[0]
 	if len(parts) >= 2 {

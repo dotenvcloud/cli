@@ -111,14 +111,14 @@ func isYAML(content []byte) bool {
 		return false
 	}
 
-	var y interface{}
+	var y any
 	err := yaml.Unmarshal(content, &y)
 	if err != nil {
 		return false
 	}
 
 	// Ensure it's a map (not array or scalar)
-	_, ok := y.(map[string]interface{})
+	_, ok := y.(map[string]any)
 	return ok
 }
 

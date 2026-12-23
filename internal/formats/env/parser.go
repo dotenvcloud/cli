@@ -94,18 +94,18 @@ func (p *Parser) handleMultilineContinuation(line string, lineNum int, result ma
 }
 
 func (p *Parser) parseAssignment(line string, lineNum int, result map[string]string, st *parseState) error {
-	equals := strings.Index(line, "=")
-	if equals < 0 {
+	before, after, ok := strings.Cut(line, "=")
+	if !ok {
 		if p.options.StrictMode {
 			return fmt.Errorf("line %d: missing '=' in assignment", lineNum)
 		}
 		return nil
 	}
 
-	key := strings.TrimSpace(line[:equals])
+	key := strings.TrimSpace(before)
 	key = strings.TrimPrefix(key, "export ")
 	key = strings.TrimSpace(key)
-	value := line[equals+1:]
+	value := after
 
 	if !isValidKey(key) {
 		return fmt.Errorf("line %d: invalid key '%s'", lineNum, key)
@@ -283,7 +283,7 @@ func (p *Parser) ParseExtended(r io.Reader) (*formats.ParseResult, error) {
 		Data:     make(map[string]string),
 		Comments: make(map[string]string),
 		Order:    make([]string, 0),
-		Metadata: make(map[string]interface{}),
+		Metadata: make(map[string]any),
 	}
 
 	scanner := bufio.NewScanner(r)
@@ -308,9 +308,9 @@ func (p *Parser) ParseExtended(r io.Reader) (*formats.ParseResult, error) {
 		}
 
 		// Parse assignment
-		if idx := strings.Index(line, "="); idx >= 0 {
-			key := strings.TrimSpace(line[:idx])
-			value := strings.TrimSpace(line[idx+1:])
+		if before, after, ok := strings.Cut(line, "="); ok {
+			key := strings.TrimSpace(before)
+			value := strings.TrimSpace(after)
 
 			result.Data[key] = p.processValue(value)
 			result.Order = append(result.Order, key)

@@ -245,8 +245,8 @@ func renderTreeYAML(node *hierarchy.Node, w io.Writer) error {
 }
 
 // nodeToMap converts a hierarchy node to a map for JSON/YAML output
-func nodeToMap(node *hierarchy.Node) map[string]interface{} {
-	result := map[string]interface{}{
+func nodeToMap(node *hierarchy.Node) map[string]any {
+	result := map[string]any{
 		"type": string(node.Type),
 		"name": node.Name,
 		"slug": node.Slug,
@@ -281,7 +281,7 @@ func nodeToMap(node *hierarchy.Node) map[string]interface{} {
 
 	// Add children
 	if len(node.Children) > 0 {
-		children := make([]map[string]interface{}, len(node.Children))
+		children := make([]map[string]any, len(node.Children))
 		for i, child := range node.Children {
 			children[i] = nodeToMap(child)
 		}

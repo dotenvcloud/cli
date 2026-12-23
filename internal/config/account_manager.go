@@ -95,7 +95,7 @@ func (am *AccountManager) CreateWithAPIKey(name, apiURL, apiKey string, orgInfo 
 	}
 
 	// Update with API key and organization
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		accountFieldAuth: AuthData{
 			APIKey: apiKey,
 		},
@@ -113,7 +113,7 @@ func (am *AccountManager) CreateWithOAuth(name, apiURL string, tokens TokenRespo
 	}
 
 	// Update with OAuth data
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		accountFieldAuth: AuthData{
 			AccessToken:           tokens.AccessToken,
 			RefreshToken:          tokens.RefreshToken,
@@ -130,7 +130,7 @@ func (am *AccountManager) CreateWithOAuth(name, apiURL string, tokens TokenRespo
 }
 
 // Update updates an existing account
-func (am *AccountManager) Update(name string, updates map[string]interface{}) error {
+func (am *AccountManager) Update(name string, updates map[string]any) error {
 	account, exists := am.config.Accounts[name]
 	if !exists {
 		return fmt.Errorf("account '%s' not found", name)
@@ -147,7 +147,7 @@ func (am *AccountManager) Update(name string, updates map[string]interface{}) er
 	return am.loader.Save(am.config)
 }
 
-func applyAccountUpdate(account *Account, key string, value interface{}) {
+func applyAccountUpdate(account *Account, key string, value any) {
 	if applyStringField(account, key, value) {
 		return
 	}
@@ -157,7 +157,7 @@ func applyAccountUpdate(account *Account, key string, value interface{}) {
 	applyTimeField(account, key, value)
 }
 
-func applyStringField(account *Account, key string, value interface{}) bool {
+func applyStringField(account *Account, key string, value any) bool {
 	v, ok := value.(string)
 	if !ok {
 		return false
@@ -175,7 +175,7 @@ func applyStringField(account *Account, key string, value interface{}) bool {
 	return true
 }
 
-func applyComplexField(account *Account, key string, value interface{}) bool {
+func applyComplexField(account *Account, key string, value any) bool {
 	switch key {
 	case accountFieldAuth:
 		if v, ok := value.(AuthData); ok {
@@ -196,7 +196,7 @@ func applyComplexField(account *Account, key string, value interface{}) bool {
 	return false
 }
 
-func applyTimeField(account *Account, key string, value interface{}) {
+func applyTimeField(account *Account, key string, value any) {
 	v, ok := value.(time.Time)
 	if !ok {
 		return
@@ -262,7 +262,7 @@ func (am *AccountManager) Rename(oldName, newName string) error {
 
 // RefreshToken updates OAuth tokens
 func (am *AccountManager) RefreshToken(name string, tokens TokenResponse) error {
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		accountFieldAuth: AuthData{
 			AccessToken:           tokens.AccessToken,
 			RefreshToken:          tokens.RefreshToken,

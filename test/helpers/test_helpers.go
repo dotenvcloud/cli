@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -75,8 +76,8 @@ func NewTestConfig(t testing.TB) *TestConfig {
 // account_manager format via the production AccountManager so the CLI under
 // test can authenticate. Tests written for the modern shape pass through
 // unchanged.
-func (tc *TestConfig) WriteConfig(t testing.TB, cfg interface{}) {
-	if m, ok := cfg.(map[string]interface{}); ok {
+func (tc *TestConfig) WriteConfig(t testing.TB, cfg any) {
+	if m, ok := cfg.(map[string]any); ok {
 		if _, hasContexts := m["contexts"]; hasContexts {
 			tc.writeAccountFromLegacy(t, m)
 			return
@@ -90,8 +91,8 @@ func (tc *TestConfig) WriteConfig(t testing.TB, cfg interface{}) {
 	require.NoError(t, err)
 }
 
-func (tc *TestConfig) writeAccountFromLegacy(t testing.TB, m map[string]interface{}) {
-	contexts, _ := m["contexts"].(map[string]interface{})
+func (tc *TestConfig) writeAccountFromLegacy(t testing.TB, m map[string]any) {
+	contexts, _ := m["contexts"].(map[string]any)
 	currentName, _ := m["current_context"].(string)
 	if currentName == "" {
 		for name := range contexts {
@@ -100,7 +101,7 @@ func (tc *TestConfig) writeAccountFromLegacy(t testing.TB, m map[string]interfac
 		}
 	}
 
-	ctx, _ := contexts[currentName].(map[string]interface{})
+	ctx, _ := contexts[currentName].(map[string]any)
 	apiURL, _ := ctx["api_url"].(string)
 	apiKey, _ := ctx["api_key"].(string)
 	orgULID, _ := ctx["organization"].(string)
@@ -143,7 +144,7 @@ func LoadFixture(t *testing.T, name string) []byte {
 
 // CompareJSON compares two JSON strings
 func CompareJSON(t *testing.T, expected, actual string) {
-	var expectedObj, actualObj interface{}
+	var expectedObj, actualObj any
 
 	err := json.Unmarshal([]byte(expected), &expectedObj)
 	require.NoError(t, err)
@@ -197,7 +198,7 @@ func SetEnv(t *testing.T, vars map[string]string) {
 // MockResponse creates a mock HTTP response
 type MockResponse struct {
 	Status  int
-	Body    interface{}
+	Body    any
 	Headers map[string]string
 }
 
@@ -239,9 +240,9 @@ func AssertFileContains(t *testing.T, path, content string) {
 
 // CreateTestEnvFile creates a test .env file
 func CreateTestEnvFile(t *testing.T, path string, vars map[string]string) {
-	var content string
+	var content strings.Builder
 	for k, v := range vars {
-		content += k + "=" + v + "\n"
+		content.WriteString(k + "=" + v + "\n")
 	}
-	WriteFixture(t, path, content)
+	WriteFixture(t, path, content.String())
 }

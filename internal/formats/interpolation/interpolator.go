@@ -2,6 +2,7 @@ package interpolation
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"strings"
 )
@@ -83,9 +84,7 @@ func (i *Interpolator) interpolateWithDepth(text string, depth int, visiting map
 	}
 
 	newVisiting := make(map[string]bool, len(visiting)+len(refs))
-	for k, v := range visiting {
-		newVisiting[k] = v
-	}
+	maps.Copy(newVisiting, visiting)
 	for _, name := range refs {
 		newVisiting[name] = true
 	}
@@ -245,9 +244,7 @@ func (i *Interpolator) bareBracedRef(varName, value string, isSet bool, match st
 
 func (i *Interpolator) resolveOperand(varName, operand string, visiting map[string]bool) (string, error) {
 	newVisiting := make(map[string]bool, len(visiting)+1)
-	for k, v := range visiting {
-		newVisiting[k] = v
-	}
+	maps.Copy(newVisiting, visiting)
 	newVisiting[varName] = true
 	return i.interpolateWithDepth(operand, 0, newVisiting)
 }
@@ -359,9 +356,7 @@ func (i *Interpolator) InterpolateMap(data map[string]string) (map[string]string
 	result := make(map[string]string)
 
 	// First pass: add all variables to the interpolator
-	for key, value := range data {
-		i.variables[key] = value
-	}
+	maps.Copy(i.variables, data)
 
 	// Second pass: interpolate all values
 	for key, value := range data {
@@ -382,17 +377,13 @@ func (i *Interpolator) SetVariable(name, value string) {
 
 // SetVariables sets multiple variables
 func (i *Interpolator) SetVariables(vars map[string]string) {
-	for k, v := range vars {
-		i.variables[k] = v
-	}
+	maps.Copy(i.variables, vars)
 }
 
 // GetVariables returns all variables
 func (i *Interpolator) GetVariables() map[string]string {
 	result := make(map[string]string)
-	for k, v := range i.variables {
-		result[k] = v
-	}
+	maps.Copy(result, i.variables)
 	return result
 }
 

@@ -33,8 +33,8 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Environment *string `json:"environment"`
 			}{
 				Project:     testProjectSlug,
-				Target:      strPtr("production"),
-				Environment: strPtr("api"),
+				Target:      new("production"),
+				Environment: new("api"),
 			},
 			expected: resourceEnvironment,
 		},
@@ -46,7 +46,7 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Environment *string `json:"environment"`
 			}{
 				Project:     testProjectSlug,
-				Target:      strPtr("production"),
+				Target:      new("production"),
 				Environment: nil,
 			},
 			expected: resourceTarget,
@@ -72,8 +72,8 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Environment *string `json:"environment"`
 			}{
 				Project:     testProjectSlug,
-				Target:      strPtr("production"),
-				Environment: strPtr(""),
+				Target:      new("production"),
+				Environment: new(""),
 			},
 			expected: resourceTarget,
 		},
@@ -245,9 +245,4 @@ func TestFormatSecrets(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Helper function
-func strPtr(s string) *string {
-	return &s
 }

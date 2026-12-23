@@ -241,7 +241,7 @@ func TestExtractULIDFromIdentifier(t *testing.T) {
 
 func TestGenerateULID(t *testing.T) {
 	// Test that GenerateULID creates valid ULIDs
-	for i := 0; i < 10; i++ {
+	for range 10 {
 		ulid := GenerateULID()
 		assert.Equal(t, 26, len(ulid))
 		assert.True(t, IsValidULID(ulid))
@@ -250,7 +250,7 @@ func TestGenerateULID(t *testing.T) {
 
 	// Test that ULIDs are unique
 	ulids := make(map[string]bool)
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		ulid := GenerateULID()
 		assert.False(t, ulids[ulid], "ULID should be unique")
 		ulids[ulid] = true
