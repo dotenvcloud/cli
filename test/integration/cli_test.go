@@ -11,27 +11,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCLIVersion(t *testing.T) {
-	cmd := exec.Command("../../bin/dotenv", "version", "--short")
+const (
+	cliBinary  = "../../bin/dotenv"
+	cmdVersion = "version"
+)
+
+func runCLI(t *testing.T, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), cliBinary, args...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
+	require.NoError(t, cmd.Run())
+	return out.String()
+}
 
-	err := cmd.Run()
-	require.NoError(t, err)
-
-	output := out.String()
-	assert.Contains(t, output, "v")
+func TestCLIVersion(t *testing.T) {
+	assert.Contains(t, runCLI(t, cmdVersion, "--short"), "v")
 }
 
 func TestCLIHelp(t *testing.T) {
-	cmd := exec.Command("../../bin/dotenv", "--help")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-
-	err := cmd.Run()
-	require.NoError(t, err)
-
-	output := out.String()
+	output := runCLI(t, "--help")
 	assert.Contains(t, output, "DotEnv CLI")
 	assert.Contains(t, output, "Available Commands:")
 }
@@ -44,15 +43,7 @@ func TestCLICommands(t *testing.T) {
 
 	for _, command := range commands {
 		t.Run(command, func(t *testing.T) {
-			cmd := exec.Command("../../bin/dotenv", command, "--help")
-			var out bytes.Buffer
-			cmd.Stdout = &out
-
-			err := cmd.Run()
-			require.NoError(t, err)
-
-			output := out.String()
-			assert.Contains(t, output, command)
+			assert.Contains(t, runCLI(t, command, "--help"), command)
 		})
 	}
 }
@@ -62,16 +53,14 @@ func TestCLIGlobalFlags(t *testing.T) {
 		name string
 		args []string
 	}{
-		{"debug", []string{"--debug", "version"}},
-		{"quiet", []string{"--quiet", "version"}},
-		{"no-color", []string{"--no-color", "version"}},
+		{"debug", []string{"--debug", cmdVersion}},
+		{"quiet", []string{"--quiet", cmdVersion}},
+		{"no-color", []string{"--no-color", cmdVersion}},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cmd := exec.Command("../../bin/dotenv", tt.args...)
-			err := cmd.Run()
-			require.NoError(t, err)
+			runCLI(t, tt.args...)
 		})
 	}
 }

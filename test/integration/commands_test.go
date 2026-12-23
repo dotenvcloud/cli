@@ -1,5 +1,4 @@
 //go:build integration
-// +build integration
 
 package integration_test
 
@@ -21,6 +20,52 @@ import (
 	"github.com/dotenvcloud/cli/test/mocks"
 )
 
+const (
+	flagConfig            = "--config"
+	flagOutput            = "--output"
+	flagFormat            = "--format"
+	cmdList               = "list"
+	cmdPull               = "pull"
+	cmdExport             = "export"
+	resourceProjects      = "projects"
+	resourceOrganizations = "organizations"
+	testProject           = "test-project"
+	testContext           = "test"
+	devContext            = "dev"
+	testOrg               = "test-org"
+	keyContexts           = "contexts"
+	resourceContexts      = "contexts"
+	cliBinary             = "../../bin/dotenv"
+)
+
+func contextEntry(apiURL, apiKey, organization string) map[string]any {
+	return map[string]any{
+		"api_url":      apiURL,
+		"api_key":      apiKey,
+		"organization": organization,
+	}
+}
+
+func legacyConfig(apiURL, apiKey string) map[string]any {
+	return map[string]any{
+		"version":         "1.0",
+		"current_context": testContext,
+		keyContexts:       map[string]any{testContext: contextEntry(apiURL, apiKey, testOrg)},
+	}
+}
+
+func executeCaptured(t *testing.T, args ...string) string {
+	t.Helper()
+	rootCmd := cmd.NewRootCommand()
+	rootCmd.SetArgs(args)
+
+	var stdout bytes.Buffer
+	rootCmd.SetOut(&stdout)
+
+	require.NoError(t, rootCmd.Execute())
+	return stdout.String()
+}
+
 func TestFullWorkflow(t *testing.T) {
 	t.Skip("legacy: asserts mock fixture text that current commands don't emit; needs rewrite against accounts-based config")
 	tc := helpers.NewTestConfig(t)
@@ -30,49 +75,25 @@ func TestFullWorkflow(t *testing.T) {
 	// Step 1: Initialize config
 	t.Run("init", func(t *testing.T) {
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"init", "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{"init", flagConfig, tc.ConfigPath})
 
 		// Simulate interactive input
 		// In real integration tests, we'd use expect or similar
 		// For now, we'll create the config manually
-		config := map[string]interface{}{
-			"version":         "1.0",
-			"current_context": "test",
-			"contexts": map[string]interface{}{
-				"test": map[string]interface{}{
-					"api_url":      mockServer.URL,
-					"api_key":      tc.APIKey,
-					"organization": "test-org",
-				},
-			},
-		}
+		config := legacyConfig(mockServer.URL, tc.APIKey)
 		tc.WriteConfig(t, config)
 	})
 
 	// Step 2: List organizations
 	t.Run("list organizations", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "organizations", "--config", tc.ConfigPath})
-
-		var stdout bytes.Buffer
-		rootCmd.SetOut(&stdout)
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-		assert.Contains(t, stdout.String(), "Test Organization")
+		stdout := executeCaptured(t, cmdList, resourceOrganizations, flagConfig, tc.ConfigPath)
+		assert.Contains(t, stdout, "Test Organization")
 	})
 
 	// Step 3: List projects
 	t.Run("list projects", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "projects", "--config", tc.ConfigPath})
-
-		var stdout bytes.Buffer
-		rootCmd.SetOut(&stdout)
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-		assert.Contains(t, stdout.String(), "Test Project")
+		stdout := executeCaptured(t, cmdList, resourceProjects, flagConfig, tc.ConfigPath)
+		assert.Contains(t, stdout, "Test Project")
 	})
 
 	// Step 4: Pull secrets
@@ -80,7 +101,7 @@ func TestFullWorkflow(t *testing.T) {
 		envFile := filepath.Join(tc.TempDir, ".env")
 
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"pull", "test-project", "--output", envFile, "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{cmdPull, testProject, flagOutput, envFile, flagConfig, tc.ConfigPath})
 
 		err := rootCmd.Execute()
 		require.NoError(t, err)
@@ -101,7 +122,7 @@ func TestFullWorkflow(t *testing.T) {
 		jsonFile := filepath.Join(tc.TempDir, "secrets.json")
 
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"export", "test-project", "--format", "json", "--output", jsonFile, "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{cmdExport, testProject, flagFormat, "json", flagOutput, jsonFile, flagConfig, tc.ConfigPath})
 
 		err := rootCmd.Execute()
 		require.NoError(t, err)
@@ -125,7 +146,7 @@ func TestFullWorkflow(t *testing.T) {
 		yamlFile := filepath.Join(tc.TempDir, "secrets.yaml")
 
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"export", "test-project", "--format", "yaml", "--output", yamlFile, "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{cmdExport, testProject, flagFormat, "yaml", flagOutput, yamlFile, flagConfig, tc.ConfigPath})
 
 		err := rootCmd.Execute()
 		require.NoError(t, err)
@@ -152,7 +173,7 @@ func TestFullWorkflow(t *testing.T) {
 		// Note: Push command would need proper implementation
 		// For now, we'll just test the command runs
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"push", "test-project", newEnvFile, "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{"push", testProject, newEnvFile, flagConfig, tc.ConfigPath})
 
 		// This might fail if push is not fully implemented
 		// For integration test, we're checking it doesn't panic
@@ -167,35 +188,23 @@ func TestContextManagement(t *testing.T) {
 	defer mockServer.Close()
 
 	// Set up initial config
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "dev",
-		"contexts": map[string]interface{}{
-			"dev": map[string]interface{}{
-				"api_url":      mockServer.URL,
-				"api_key":      tc.APIKey,
-				"organization": "dev-org",
-			},
-		},
-	}
+	config := legacyConfig(mockServer.URL, tc.APIKey)
+	config["current_context"] = devContext
+	config[keyContexts] = map[string]any{devContext: contextEntry(mockServer.URL, tc.APIKey, "dev-org")}
 	tc.WriteConfig(t, config)
 
 	// Add production context
 	t.Run("add context", func(t *testing.T) {
 		// This would require implementing context add command
 		// For now, we'll modify the config directly
-		config["contexts"].(map[string]interface{})["prod"] = map[string]interface{}{
-			"api_url":      mockServer.URL,
-			"api_key":      "prod-key",
-			"organization": "prod-org",
-		}
+		config[keyContexts].(map[string]any)["prod"] = contextEntry(mockServer.URL, "prod-key", "prod-org")
 		tc.WriteConfig(t, config)
 	})
 
 	// Switch context
 	t.Run("use context", func(t *testing.T) {
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"use", "prod", "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{"use", "prod", flagConfig, tc.ConfigPath})
 
 		err := rootCmd.Execute()
 		require.NoError(t, err)
@@ -206,16 +215,9 @@ func TestContextManagement(t *testing.T) {
 
 	// List contexts
 	t.Run("list contexts", func(t *testing.T) {
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "contexts", "--config", tc.ConfigPath})
+		stdout := executeCaptured(t, cmdList, resourceContexts, flagConfig, tc.ConfigPath)
 
-		var stdout bytes.Buffer
-		rootCmd.SetOut(&stdout)
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-
-		output := stdout.String()
+		output := stdout
 		assert.Contains(t, output, "dev")
 		assert.Contains(t, output, "prod")
 	})
@@ -226,7 +228,7 @@ func TestErrorHandling(t *testing.T) {
 
 	t.Run("missing config", func(t *testing.T) {
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"pull", "project", "--config", "/non/existent/config.yaml"})
+		rootCmd.SetArgs([]string{cmdPull, "project", flagConfig, "/non/existent/config.yaml"})
 
 		err := rootCmd.Execute()
 		assert.Error(t, err)
@@ -237,21 +239,11 @@ func TestErrorHandling(t *testing.T) {
 		defer mockServer.Close()
 
 		// Set up config with invalid key
-		config := map[string]interface{}{
-			"version":         "1.0",
-			"current_context": "test",
-			"contexts": map[string]interface{}{
-				"test": map[string]interface{}{
-					"api_url":      mockServer.URL,
-					"api_key":      "invalid-key",
-					"organization": "test-org",
-				},
-			},
-		}
+		config := legacyConfig(mockServer.URL, "invalid-key")
 		tc.WriteConfig(t, config)
 
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "projects", "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{cmdList, resourceProjects, flagConfig, tc.ConfigPath})
 
 		err := rootCmd.Execute()
 		// Should get unauthorized error
@@ -283,15 +275,8 @@ func TestEnvironmentVariables(t *testing.T) {
 			},
 		})
 
-		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"list", "projects"})
-
-		var stdout bytes.Buffer
-		rootCmd.SetOut(&stdout)
-
-		err := rootCmd.Execute()
-		require.NoError(t, err)
-		assert.Contains(t, stdout.String(), "Environment Project")
+		stdout := executeCaptured(t, cmdList, resourceProjects)
+		assert.Contains(t, stdout, "Environment Project")
 	})
 }
 
@@ -301,35 +286,25 @@ func TestConcurrentCommands(t *testing.T) {
 	defer mockServer.Close()
 
 	// Set up config
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "test",
-		"contexts": map[string]interface{}{
-			"test": map[string]interface{}{
-				"api_url":      mockServer.URL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	}
+	config := legacyConfig(mockServer.URL, tc.APIKey)
 	tc.WriteConfig(t, config)
 
 	// Run multiple commands concurrently as separate processes
 	done := make(chan bool, 3)
 
 	for _, args := range [][]string{
-		{"list", "projects", "--config", tc.ConfigPath},
-		{"list", "organizations", "--config", tc.ConfigPath},
-		{"pull", "test-project", "--config", tc.ConfigPath},
+		{cmdList, resourceProjects, flagConfig, tc.ConfigPath},
+		{cmdList, resourceOrganizations, flagConfig, tc.ConfigPath},
+		{cmdPull, testProject, flagConfig, tc.ConfigPath},
 	} {
 		go func(args []string) {
-			_ = exec.Command("../../bin/dotenv", args...).Run()
+			_ = exec.CommandContext(t.Context(), cliBinary, args...).Run()
 			done <- true
 		}(args)
 	}
 
 	// Wait for all to complete
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		<-done
 	}
 
@@ -344,23 +319,12 @@ func BenchmarkPullCommand(b *testing.B) {
 	defer mockServer.Close()
 
 	// Set up config
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "test",
-		"contexts": map[string]interface{}{
-			"test": map[string]interface{}{
-				"api_url":      mockServer.URL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	}
+	config := legacyConfig(mockServer.URL, tc.APIKey)
 	tc.WriteConfig(b, config)
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		rootCmd := cmd.NewRootCommand()
-		rootCmd.SetArgs([]string{"pull", "test-project", "--config", tc.ConfigPath})
+		rootCmd.SetArgs([]string{cmdPull, testProject, flagConfig, tc.ConfigPath})
 		_ = rootCmd.Execute()
 	}
 }
