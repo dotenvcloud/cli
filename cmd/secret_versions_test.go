@@ -8,6 +8,11 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
+const (
+	sampleProject = "myapp"
+	sampleTarget  = "prod"
+)
+
 func TestParseSecretPath(t *testing.T) {
 	cases := []struct {
 		name                             string
@@ -15,9 +20,9 @@ func TestParseSecretPath(t *testing.T) {
 		wantProject, wantTarget, wantEnv string
 		wantErr                          bool
 	}{
-		{name: "project only", arg: "myapp", wantProject: "myapp"},
-		{name: "project and target", arg: "myapp/prod", wantProject: "myapp", wantTarget: "prod"},
-		{name: "full path", arg: "myapp/prod/web", wantProject: "myapp", wantTarget: "prod", wantEnv: "web"},
+		{name: "project only", arg: sampleProject, wantProject: sampleProject},
+		{name: "project and target", arg: "myapp/prod", wantProject: sampleProject, wantTarget: sampleTarget},
+		{name: "full path", arg: "myapp/prod/web", wantProject: sampleProject, wantTarget: sampleTarget, wantEnv: "web"},
 		{name: "too many segments", arg: "a/b/c/d", wantErr: true},
 		{name: "empty segment", arg: "myapp//web", wantErr: true},
 		{name: "trailing slash", arg: "myapp/", wantErr: true},

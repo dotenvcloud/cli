@@ -11,7 +11,7 @@ import (
 )
 
 var targetCmd = &cobra.Command{
-	Use:   "target",
+	Use:   resourceTarget,
 	Short: "Manage targets within a project",
 	Long:  `Create, update and delete targets. Use 'dotenv list targets <project>' to view them.`,
 	Example: `  dotenv target create my-app production

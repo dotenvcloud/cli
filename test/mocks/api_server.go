@@ -14,8 +14,22 @@ import (
 )
 
 const (
-	mockPathSegmentAPI = "api"
-	httpMethodGET      = "GET"
+	mockPathSegmentAPI        = "api"
+	httpMethodGET             = "GET"
+	resourceTypeOrganizations = "organizations"
+	fieldType                 = "type"
+	fieldID                   = "id"
+	fieldAttributes           = "attributes"
+	fieldULID                 = "ulid"
+	fieldName                 = "name"
+	fieldSlug                 = "slug"
+	fieldCreatedAt            = "created_at"
+	fieldUpdatedAt            = "updated_at"
+	fieldKey                  = "key"
+	defaultOrgID              = "org-1"
+	defaultULID               = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	defaultOrgSlug            = "test-org"
+	defaultProjectSlug        = "test-project"
 )
 
 // writeJSON encodes v as JSON to w; intended for test-only mock handlers.
@@ -114,16 +128,16 @@ func (m *MockAPIServer) handleListOrganizations(w http.ResponseWriter) {
 	for i := range m.organizations {
 		org := &m.organizations[i]
 		data = append(data, map[string]interface{}{
-			"type": "organizations",
-			"id":   org.ID,
-			"attributes": map[string]interface{}{
-				"ulid":       org.ULID,
-				"name":       org.Name,
-				"slug":       org.Slug,
-				"status":     org.Status,
-				"plan_name":  org.PlanName,
-				"created_at": org.CreatedAt,
-				"updated_at": org.UpdatedAt,
+			fieldType: resourceTypeOrganizations,
+			fieldID:   org.ID,
+			fieldAttributes: map[string]interface{}{
+				fieldULID:      org.ULID,
+				fieldName:      org.Name,
+				fieldSlug:      org.Slug,
+				"status":       org.Status,
+				"plan_name":    org.PlanName,
+				fieldCreatedAt: org.CreatedAt,
+				fieldUpdatedAt: org.UpdatedAt,
 			},
 		})
 	}
@@ -153,7 +167,7 @@ func (m *MockAPIServer) handleListProjects(w http.ResponseWriter, r *http.Reques
 	parts := strings.Split(r.URL.Path, "/")
 	var orgSlug string
 	for i, p := range parts {
-		if p == "organizations" && i+1 < len(parts) {
+		if p == resourceTypeOrganizations && i+1 < len(parts) {
 			orgSlug = parts[i+1]
 			break
 		}
@@ -169,20 +183,20 @@ func (m *MockAPIServer) handleListProjects(w http.ResponseWriter, r *http.Reques
 	for i := range projects {
 		proj := &projects[i]
 		data = append(data, map[string]interface{}{
-			"type": "projects",
-			"id":   proj.ID,
-			"attributes": map[string]interface{}{
-				"ulid":              proj.ULID,
+			fieldType: "projects",
+			fieldID:   proj.ID,
+			fieldAttributes: map[string]interface{}{
+				fieldULID:           proj.ULID,
 				"organization_id":   proj.OrganizationID,
-				"name":              proj.Name,
-				"slug":              proj.Slug,
+				fieldName:           proj.Name,
+				fieldSlug:           proj.Slug,
 				"description":       proj.Description,
 				"has_secrets":       proj.HasSecrets,
 				"secret_count":      proj.SecretCount,
 				"environment_count": proj.EnvironmentCount,
 				"target_count":      proj.TargetCount,
-				"created_at":        proj.CreatedAt,
-				"updated_at":        proj.UpdatedAt,
+				fieldCreatedAt:      proj.CreatedAt,
+				fieldUpdatedAt:      proj.UpdatedAt,
 			},
 		})
 	}
@@ -212,11 +226,11 @@ func (m *MockAPIServer) handleGetSecrets(w http.ResponseWriter, r *http.Request)
 	data := make([]interface{}, 0, len(secrets))
 	for k, v := range secrets {
 		data = append(data, map[string]interface{}{
-			"type": "secrets",
-			"id":   fmt.Sprintf("secret-%s", k),
-			"attributes": map[string]interface{}{
-				"key":   k,
-				"value": v,
+			fieldType: "secrets",
+			fieldID:   fmt.Sprintf("secret-%s", k),
+			fieldAttributes: map[string]interface{}{
+				fieldKey: k,
+				"value":  v,
 			},
 		})
 	}
@@ -263,18 +277,18 @@ func (m *MockAPIServer) handleGetEncryptionKey(w http.ResponseWriter, r *http.Re
 	// Mirror the real API: a content-wrapped "managed" descriptor that the SDK
 	// parses. These mock keys are server-managed (the raw key is returned).
 	content, _ := json.Marshal(map[string]interface{}{
-		"key": map[string]interface{}{
+		fieldKey: map[string]interface{}{
 			"managed": "server",
-			"key":     key,
+			fieldKey:  key,
 			"version": 1,
 		},
 	})
 
 	resp := dotenv.JSONAPIResponse{
 		Data: map[string]interface{}{
-			"type": "encryption_keys",
-			"id":   "key-123",
-			"attributes": map[string]interface{}{
+			fieldType: "encryption_keys",
+			fieldID:   "key-123",
+			fieldAttributes: map[string]interface{}{
 				"content": string(content),
 				"format":  "json",
 			},
@@ -326,10 +340,10 @@ func (m *MockAPIServer) Reset() {
 func makeDefaultOrganizations() []dotenv.Organization {
 	return []dotenv.Organization{
 		{
-			ID:       "org-1",
-			ULID:     "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+			ID:       defaultOrgID,
+			ULID:     defaultULID,
 			Name:     "Test Organization",
-			Slug:     "test-org",
+			Slug:     defaultOrgSlug,
 			Status:   "active",
 			PlanName: "pro",
 		},
@@ -338,13 +352,13 @@ func makeDefaultOrganizations() []dotenv.Organization {
 
 func makeDefaultProjects() map[string][]dotenv.Project {
 	return map[string][]dotenv.Project{
-		"test-org": {
+		defaultOrgSlug: {
 			{
 				ID:               "proj-1",
-				ULID:             "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-				OrganizationID:   "org-1",
+				ULID:             defaultULID,
+				OrganizationID:   defaultOrgID,
 				Name:             "Test Project",
-				Slug:             "test-project",
+				Slug:             defaultProjectSlug,
 				HasSecrets:       true,
 				SecretCount:      3,
 				EnvironmentCount: 2,
@@ -356,7 +370,7 @@ func makeDefaultProjects() map[string][]dotenv.Project {
 
 func makeDefaultSecrets() map[string]map[string]string {
 	return map[string]map[string]string{
-		"test-project": {
+		defaultProjectSlug: {
 			"DATABASE_URL": "postgres://localhost/test",
 			"API_KEY":      "test-api-key",
 			"DEBUG":        "true",
@@ -366,7 +380,7 @@ func makeDefaultSecrets() map[string]map[string]string {
 
 func makeDefaultEncryptionKeys() map[string]string {
 	return map[string]string{
-		"test-project": "YTY0NzgyYjU4ZjU3MjM4YWQ3MjM0ZjgzYjM0ZmEzNGQ=", // Base64 32-byte key
+		defaultProjectSlug: "YTY0NzgyYjU4ZjU3MjM4YWQ3MjM0ZjgzYjM0ZmEzNGQ=", // Base64 32-byte key
 	}
 }
 

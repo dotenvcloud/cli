@@ -484,7 +484,7 @@ func runSecretPurge(cmd *cobra.Command, args []string) error {
 	scope := "level"
 	target2, environment2 := target, environment
 	if purgeProjectAll {
-		scope = "project"
+		scope = resourceProject
 		target2, environment2 = "", ""
 	}
 

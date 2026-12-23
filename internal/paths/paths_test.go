@@ -4,6 +4,23 @@ import (
 	"testing"
 )
 
+const (
+	caseNilPath           = "nil path"
+	caseProjectOnly       = "project only"
+	caseProjectAndTarget  = "project and target"
+	caseFullPath          = "full path"
+	caseEmptyPath         = "empty path"
+	testProject           = "myproject"
+	testProjectTargetPath = "myproject/production"
+	testFullPath          = "myproject/production/web"
+	testTarget            = "production"
+	testEnvironment       = "web"
+	testApp               = "app"
+	testProd              = "prod"
+	testStaging           = "staging"
+	targetLiteral         = "target"
+)
+
 func TestParseResourcePath(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -12,37 +29,37 @@ func TestParseResourcePath(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name: "project only",
-			path: "myproject",
-			want: &ResourcePath{Project: "myproject"},
+			name: caseProjectOnly,
+			path: testProject,
+			want: &ResourcePath{Project: testProject},
 		},
 		{
-			name: "project and target",
-			path: "myproject/production",
-			want: &ResourcePath{Project: "myproject", Target: "production"},
+			name: caseProjectAndTarget,
+			path: testProjectTargetPath,
+			want: &ResourcePath{Project: testProject, Target: testTarget},
 		},
 		{
-			name: "full path",
-			path: "myproject/production/web",
-			want: &ResourcePath{Project: "myproject", Target: "production", Environment: "web"},
+			name: caseFullPath,
+			path: testFullPath,
+			want: &ResourcePath{Project: testProject, Target: testTarget, Environment: testEnvironment},
 		},
 		{
 			name: "with leading slash",
 			path: "/myproject/production",
-			want: &ResourcePath{Project: "myproject", Target: "production"},
+			want: &ResourcePath{Project: testProject, Target: testTarget},
 		},
 		{
 			name: "with trailing slash",
 			path: "myproject/production/",
-			want: &ResourcePath{Project: "myproject", Target: "production"},
+			want: &ResourcePath{Project: testProject, Target: testTarget},
 		},
 		{
 			name: "with spaces",
 			path: " myproject/production ",
-			want: &ResourcePath{Project: "myproject", Target: "production"},
+			want: &ResourcePath{Project: testProject, Target: testTarget},
 		},
 		{
-			name:    "empty path",
+			name:    caseEmptyPath,
 			path:    "",
 			wantErr: true,
 		},
@@ -59,7 +76,7 @@ func TestParseResourcePath(t *testing.T) {
 		{
 			name: "leading slash path",
 			path: "/target/env",
-			want: &ResourcePath{Project: "target", Target: "env"},
+			want: &ResourcePath{Project: targetLiteral, Target: "env"},
 		},
 		{
 			name:    "empty target",
@@ -69,7 +86,7 @@ func TestParseResourcePath(t *testing.T) {
 		{
 			name: "empty environment",
 			path: "project/target/",
-			want: &ResourcePath{Project: "project", Target: "target"},
+			want: &ResourcePath{Project: "project", Target: targetLiteral},
 		},
 	}
 
@@ -96,28 +113,28 @@ func TestFormatResourcePath(t *testing.T) {
 		want        string
 	}{
 		{
-			name:    "project only",
-			project: "myproject",
-			want:    "myproject",
+			name:    caseProjectOnly,
+			project: testProject,
+			want:    testProject,
 		},
 		{
-			name:    "project and target",
-			project: "myproject",
-			target:  "production",
-			want:    "myproject/production",
+			name:    caseProjectAndTarget,
+			project: testProject,
+			target:  testTarget,
+			want:    testProjectTargetPath,
 		},
 		{
-			name:        "full path",
-			project:     "myproject",
-			target:      "production",
-			environment: "web",
-			want:        "myproject/production/web",
+			name:        caseFullPath,
+			project:     testProject,
+			target:      testTarget,
+			environment: testEnvironment,
+			want:        testFullPath,
 		},
 		{
 			name:        "empty components ignored",
-			project:     "myproject",
+			project:     testProject,
 			target:      "",
-			environment: "web",
+			environment: testEnvironment,
 			want:        "myproject/web",
 		},
 		{
@@ -142,27 +159,27 @@ func TestResourcePath_Level(t *testing.T) {
 		want int
 	}{
 		{
-			name: "nil path",
+			name: caseNilPath,
 			rp:   nil,
 			want: 0,
 		},
 		{
-			name: "empty path",
+			name: caseEmptyPath,
 			rp:   &ResourcePath{},
 			want: 0,
 		},
 		{
-			name: "project only",
+			name: caseProjectOnly,
 			rp:   &ResourcePath{Project: "p"},
 			want: 1,
 		},
 		{
-			name: "project and target",
+			name: caseProjectAndTarget,
 			rp:   &ResourcePath{Project: "p", Target: "t"},
 			want: 2,
 		},
 		{
-			name: "full path",
+			name: caseFullPath,
 			rp:   &ResourcePath{Project: "p", Target: "t", Environment: "e"},
 			want: 3,
 		},
@@ -184,22 +201,22 @@ func TestResourcePath_Parent(t *testing.T) {
 		want *ResourcePath
 	}{
 		{
-			name: "nil path",
+			name: caseNilPath,
 			rp:   nil,
 			want: nil,
 		},
 		{
-			name: "project only",
+			name: caseProjectOnly,
 			rp:   &ResourcePath{Project: "p"},
 			want: nil,
 		},
 		{
-			name: "project and target",
+			name: caseProjectAndTarget,
 			rp:   &ResourcePath{Project: "p", Target: "t"},
 			want: &ResourcePath{Project: "p"},
 		},
 		{
-			name: "full path",
+			name: caseFullPath,
 			rp:   &ResourcePath{Project: "p", Target: "t", Environment: "e"},
 			want: &ResourcePath{Project: "p", Target: "t"},
 		},
@@ -281,26 +298,26 @@ func TestResourcePath_MatchesPattern(t *testing.T) {
 		want    bool
 	}{
 		{
-			name:    "nil path",
+			name:    caseNilPath,
 			rp:      nil,
 			pattern: "test",
 			want:    false,
 		},
 		{
 			name:    "empty pattern",
-			rp:      &ResourcePath{Project: "myproject"},
+			rp:      &ResourcePath{Project: testProject},
 			pattern: "",
 			want:    false,
 		},
 		{
 			name:    "exact match project",
-			rp:      &ResourcePath{Project: "myproject"},
-			pattern: "myproject",
+			rp:      &ResourcePath{Project: testProject},
+			pattern: testProject,
 			want:    true,
 		},
 		{
 			name:    "substring match",
-			rp:      &ResourcePath{Project: "myproject"},
+			rp:      &ResourcePath{Project: testProject},
 			pattern: "proj",
 			want:    true,
 		},
@@ -312,26 +329,26 @@ func TestResourcePath_MatchesPattern(t *testing.T) {
 		},
 		{
 			name:    "match in target",
-			rp:      &ResourcePath{Project: "app", Target: "production"},
-			pattern: "prod",
+			rp:      &ResourcePath{Project: testApp, Target: testTarget},
+			pattern: testProd,
 			want:    true,
 		},
 		{
 			name:    "match in environment",
-			rp:      &ResourcePath{Project: "app", Target: "staging", Environment: "web"},
-			pattern: "web",
+			rp:      &ResourcePath{Project: testApp, Target: testStaging, Environment: testEnvironment},
+			pattern: testEnvironment,
 			want:    true,
 		},
 		{
 			name:    "match in full path",
-			rp:      &ResourcePath{Project: "app", Target: "prod", Environment: "api"},
+			rp:      &ResourcePath{Project: testApp, Target: testProd, Environment: "api"},
 			pattern: "prod/api",
 			want:    true,
 		},
 		{
 			name:    "no match",
-			rp:      &ResourcePath{Project: "app", Target: "staging", Environment: "web"},
-			pattern: "production",
+			rp:      &ResourcePath{Project: testApp, Target: testStaging, Environment: testEnvironment},
+			pattern: testTarget,
 			want:    false,
 		},
 	}

@@ -44,7 +44,7 @@ dotenv version
 
 You should see output like:
 ```
-DotEnv CLI v1.0.0 (commit: abc123, built: 2024-01-01, go: 1.21)
+DotEnv CLI v1.0.0 (commit: abc123, built: 2024-01-01, go: 1.27.5)
 ```
 
 ## Initial Setup

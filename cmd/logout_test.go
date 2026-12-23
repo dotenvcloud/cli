@@ -13,6 +13,12 @@ import (
 	"github.com/dotenvcloud/cli/internal/config"
 )
 
+const (
+	flagAllFalse  = "--all=false"
+	flagForce     = "--force"
+	logoutCommand = "logout"
+)
+
 // newRevokeServer returns an httptest server that counts /api/oauth/revoke hits.
 func newRevokeServer(t *testing.T, hits *int32) *httptest.Server {
 	t.Helper()
@@ -67,7 +73,7 @@ func TestLogoutCommand_RevokesAndRemovesCurrent(t *testing.T) {
 	require.NoError(t, am.Use("work"))
 
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"logout", "--force", "--all=false"})
+	rootCmd.SetArgs([]string{logoutCommand, flagForce, flagAllFalse})
 	require.NoError(t, rootCmd.Execute())
 
 	// Server token was revoked.
@@ -90,7 +96,7 @@ func TestLogoutCommand_All(t *testing.T) {
 	addOAuthAccount(t, am, "personal", server.URL)
 
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"logout", "--force", "--all=true"})
+	rootCmd.SetArgs([]string{logoutCommand, flagForce, "--all=true"})
 	require.NoError(t, rootCmd.Execute())
 
 	// Both tokens revoked.
@@ -113,7 +119,7 @@ func TestLogoutCommand_NamedAccount(t *testing.T) {
 	require.NoError(t, am.Use("personal"))
 
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"logout", "work", "--force", "--all=false"})
+	rootCmd.SetArgs([]string{logoutCommand, "work", flagForce, flagAllFalse})
 	require.NoError(t, rootCmd.Execute())
 
 	// Only the named account's token revoked.

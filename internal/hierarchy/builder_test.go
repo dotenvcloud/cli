@@ -4,27 +4,47 @@ import (
 	"testing"
 )
 
+const (
+	testOrgName     = "org"
+	testProject1    = "project1"
+	testProject2    = "project2"
+	testTarget1     = "target1"
+	testTarget2     = "target2"
+	testTarget1Path = "project1/target1"
+	testEnv1        = "env1"
+	testEnv2        = "env2"
+	testEnv3        = "env3"
+	testEnv1Path    = "project1/target1/env1"
+	sortZebra       = "zebra"
+	sortAlpha       = "alpha"
+	sortBravo       = "bravo"
+	sortCharlie     = "charlie"
+	levelEnv        = "env"
+	levelProject    = "project"
+	levelTarget     = "target"
+)
+
 func TestNode_Walk(t *testing.T) {
 	// Create a test hierarchy
 	root := &Node{
 		Type: NodeTypeOrganization,
-		Name: "org",
+		Name: testOrgName,
 		Path: "/",
 		Children: []*Node{
 			{
 				Type: NodeTypeProject,
-				Name: "project1",
-				Path: "project1",
+				Name: testProject1,
+				Path: testProject1,
 				Children: []*Node{
 					{
 						Type: NodeTypeTarget,
-						Name: "target1",
-						Path: "project1/target1",
+						Name: testTarget1,
+						Path: testTarget1Path,
 						Children: []*Node{
 							{
 								Type:     NodeTypeEnvironment,
-								Name:     "env1",
-								Path:     "project1/target1/env1",
+								Name:     testEnv1,
+								Path:     testEnv1Path,
 								Children: []*Node{},
 							},
 						},
@@ -45,7 +65,7 @@ func TestNode_Walk(t *testing.T) {
 		t.Errorf("Walk() error = %v", err)
 	}
 
-	expected := []string{"/", "project1", "project1/target1", "project1/target1/env1"}
+	expected := []string{"/", testProject1, testTarget1Path, testEnv1Path}
 	if len(visited) != len(expected) {
 		t.Errorf("Walk() visited %d nodes, expected %d", len(visited), len(expected))
 	}
@@ -61,28 +81,28 @@ func TestNode_Find(t *testing.T) {
 	// Create a test hierarchy
 	env := &Node{
 		Type:     NodeTypeEnvironment,
-		Name:     "env1",
-		Path:     "project1/target1/env1",
+		Name:     testEnv1,
+		Path:     testEnv1Path,
 		Children: []*Node{},
 	}
 
 	target := &Node{
 		Type:     NodeTypeTarget,
-		Name:     "target1",
-		Path:     "project1/target1",
+		Name:     testTarget1,
+		Path:     testTarget1Path,
 		Children: []*Node{env},
 	}
 
 	project := &Node{
 		Type:     NodeTypeProject,
-		Name:     "project1",
-		Path:     "project1",
+		Name:     testProject1,
+		Path:     testProject1,
 		Children: []*Node{target},
 	}
 
 	root := &Node{
 		Type:     NodeTypeOrganization,
-		Name:     "org",
+		Name:     testOrgName,
 		Path:     "/",
 		Children: []*Node{project},
 	}
@@ -100,22 +120,22 @@ func TestNode_Find(t *testing.T) {
 		},
 		{
 			name:     "find project",
-			path:     "project1",
+			path:     testProject1,
 			wantType: NodeTypeProject,
 		},
 		{
 			name:     "find target",
-			path:     "project1/target1",
+			path:     testTarget1Path,
 			wantType: NodeTypeTarget,
 		},
 		{
 			name:     "find environment",
-			path:     "project1/target1/env1",
+			path:     testEnv1Path,
 			wantType: NodeTypeEnvironment,
 		},
 		{
 			name:    "find non-existent",
-			path:    "project2",
+			path:    testProject2,
 			wantNil: true,
 		},
 	}
@@ -142,32 +162,32 @@ func TestNode_CountDescendants(t *testing.T) {
 	// Create a test hierarchy
 	root := &Node{
 		Type: NodeTypeOrganization,
-		Name: "org",
+		Name: testOrgName,
 		Children: []*Node{
 			{
 				Type: NodeTypeProject,
-				Name: "project1",
+				Name: testProject1,
 				Children: []*Node{
 					{
 						Type: NodeTypeTarget,
-						Name: "target1",
+						Name: testTarget1,
 						Children: []*Node{
-							{Type: NodeTypeEnvironment, Name: "env1", Children: []*Node{}},
-							{Type: NodeTypeEnvironment, Name: "env2", Children: []*Node{}},
+							{Type: NodeTypeEnvironment, Name: testEnv1, Children: []*Node{}},
+							{Type: NodeTypeEnvironment, Name: testEnv2, Children: []*Node{}},
 						},
 					},
 					{
 						Type: NodeTypeTarget,
-						Name: "target2",
+						Name: testTarget2,
 						Children: []*Node{
-							{Type: NodeTypeEnvironment, Name: "env3", Children: []*Node{}},
+							{Type: NodeTypeEnvironment, Name: testEnv3, Children: []*Node{}},
 						},
 					},
 				},
 			},
 			{
 				Type:     NodeTypeProject,
-				Name:     "project2",
+				Name:     testProject2,
 				Children: []*Node{},
 			},
 		},
@@ -211,33 +231,33 @@ func TestNode_CountDescendants(t *testing.T) {
 
 func TestNode_GetLeaves(t *testing.T) {
 	// Create a test hierarchy
-	env1 := &Node{Type: NodeTypeEnvironment, Name: "env1", Path: "p1/t1/env1", Children: []*Node{}}
-	env2 := &Node{Type: NodeTypeEnvironment, Name: "env2", Path: "p1/t1/env2", Children: []*Node{}}
-	env3 := &Node{Type: NodeTypeEnvironment, Name: "env3", Path: "p1/t2/env3", Children: []*Node{}}
+	env1 := &Node{Type: NodeTypeEnvironment, Name: testEnv1, Path: "p1/t1/env1", Children: []*Node{}}
+	env2 := &Node{Type: NodeTypeEnvironment, Name: testEnv2, Path: "p1/t1/env2", Children: []*Node{}}
+	env3 := &Node{Type: NodeTypeEnvironment, Name: testEnv3, Path: "p1/t2/env3", Children: []*Node{}}
 
 	root := &Node{
 		Type: NodeTypeOrganization,
-		Name: "org",
+		Name: testOrgName,
 		Children: []*Node{
 			{
 				Type: NodeTypeProject,
-				Name: "project1",
+				Name: testProject1,
 				Children: []*Node{
 					{
 						Type:     NodeTypeTarget,
-						Name:     "target1",
+						Name:     testTarget1,
 						Children: []*Node{env1, env2},
 					},
 					{
 						Type:     NodeTypeTarget,
-						Name:     "target2",
+						Name:     testTarget2,
 						Children: []*Node{env3},
 					},
 				},
 			},
 			{
 				Type:     NodeTypeProject,
-				Name:     "project2",
+				Name:     testProject2,
 				Children: []*Node{}, // Empty project is a leaf
 			},
 		},
@@ -262,23 +282,23 @@ func TestNode_SortChildren(t *testing.T) {
 	// Create unsorted hierarchy
 	root := &Node{
 		Type: NodeTypeOrganization,
-		Name: "org",
+		Name: testOrgName,
 		Children: []*Node{
-			{Name: "zebra", Children: []*Node{
-				{Name: "charlie", Children: []*Node{}},
-				{Name: "alpha", Children: []*Node{}},
-				{Name: "bravo", Children: []*Node{}},
+			{Name: sortZebra, Children: []*Node{
+				{Name: sortCharlie, Children: []*Node{}},
+				{Name: sortAlpha, Children: []*Node{}},
+				{Name: sortBravo, Children: []*Node{}},
 			}},
-			{Name: "alpha", Children: []*Node{}},
-			{Name: "charlie", Children: []*Node{}},
-			{Name: "bravo", Children: []*Node{}},
+			{Name: sortAlpha, Children: []*Node{}},
+			{Name: sortCharlie, Children: []*Node{}},
+			{Name: sortBravo, Children: []*Node{}},
 		},
 	}
 
 	root.SortChildren()
 
 	// Check root level sorting
-	expectedOrder := []string{"alpha", "bravo", "charlie", "zebra"}
+	expectedOrder := []string{sortAlpha, sortBravo, sortCharlie, sortZebra}
 	for i, expected := range expectedOrder {
 		if root.Children[i].Name != expected {
 			t.Errorf("SortChildren() root.Children[%d].Name = %v, want %v", i, root.Children[i].Name, expected)
@@ -286,7 +306,7 @@ func TestNode_SortChildren(t *testing.T) {
 	}
 
 	// Check nested sorting
-	nestedOrder := []string{"alpha", "bravo", "charlie"}
+	nestedOrder := []string{sortAlpha, sortBravo, sortCharlie}
 	zebra := root.Children[3] // zebra is now last after sorting
 	for i, expected := range nestedOrder {
 		if zebra.Children[i].Name != expected {
@@ -304,27 +324,27 @@ func TestParsePath(t *testing.T) {
 		{
 			name: "simple path",
 			path: "project/target/env",
-			want: []string{"project", "target", "env"},
+			want: []string{levelProject, levelTarget, levelEnv},
 		},
 		{
 			name: "with leading slash",
 			path: "/project/target",
-			want: []string{"project", "target"},
+			want: []string{levelProject, levelTarget},
 		},
 		{
 			name: "with trailing slash",
 			path: "project/target/",
-			want: []string{"project", "target"},
+			want: []string{levelProject, levelTarget},
 		},
 		{
 			name: "with multiple slashes",
 			path: "project//target///env",
-			want: []string{"project", "target", "env"},
+			want: []string{levelProject, levelTarget, levelEnv},
 		},
 		{
 			name: "single component",
-			path: "project",
-			want: []string{"project"},
+			path: levelProject,
+			want: []string{levelProject},
 		},
 		{
 			name: "empty path",

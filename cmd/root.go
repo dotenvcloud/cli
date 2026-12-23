@@ -62,12 +62,12 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 
 			// Set debug mode
 			if debug {
-				viper.Set("debug", true)
+				viper.Set(flagDebug, true)
 			}
 
 			// Set quiet mode
 			if quiet {
-				viper.Set("quiet", true)
+				viper.Set(flagQuiet, true)
 			}
 
 			// Mirror cobra's bound writers into the ui package so tests that
@@ -89,9 +89,9 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 	// Setup persistent flags
 	cmd.PersistentFlags().StringVar(&cfgFile, "config", "",
 		"config file (default is $HOME/.dotenv/config.yaml)")
-	cmd.PersistentFlags().BoolVar(&debug, "debug", false,
+	cmd.PersistentFlags().BoolVar(&debug, flagDebug, false,
 		"enable debug output")
-	cmd.PersistentFlags().BoolVar(&quiet, "quiet", false,
+	cmd.PersistentFlags().BoolVar(&quiet, flagQuiet, false,
 		"suppress non-error output")
 	cmd.PersistentFlags().BoolVar(&noColor, "no-color", false,
 		"disable colored output")
@@ -100,8 +100,8 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 
 	// Bind flags to viper
 	for binding, flagName := range map[string]string{
-		"debug":   "debug",
-		"quiet":   "quiet",
+		flagDebug: flagDebug,
+		flagQuiet: flagQuiet,
 		"api_key": "api-key",
 	} {
 		if err := viper.BindPFlag(binding, cmd.PersistentFlags().Lookup(flagName)); err != nil {
@@ -292,7 +292,7 @@ func resetCommandState() {
 
 	pullOutput = ""
 	pullResolve = false
-	pullFormat = "env"
+	pullFormat = formatENV
 	pullClientKey = ""
 	pullDecrypt = true
 	pullQuiet = false

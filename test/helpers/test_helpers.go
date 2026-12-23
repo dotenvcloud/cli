@@ -64,7 +64,7 @@ func NewTestConfig(t testing.TB) *TestConfig {
 	return &TestConfig{
 		TempDir:    tempDir,
 		ConfigPath: filepath.Join(dotenvDir, "config.yaml"),
-		APIKey:     "dotenv_01ARZ3NDEKTSV4RRFFQ69G5FAV_test123456",
+		APIKey:     "dotenv_01ARZ3NDEKTSV4RRFFQ69G5FAV_test123456", // #nosec G101 -- fake test key
 	}
 }
 

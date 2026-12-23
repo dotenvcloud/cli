@@ -11,7 +11,7 @@ import (
 )
 
 var projectCmd = &cobra.Command{
-	Use:   "project",
+	Use:   resourceProject,
 	Short: "Manage projects",
 	Long:  `Create, update and delete projects. Use 'dotenv list projects' to view them.`,
 	Example: `  dotenv project create my-app --description "Main application"
@@ -38,7 +38,7 @@ var (
 //nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
 func init() {
 	projectCreateCmd = &cobra.Command{
-		Use:   "create [name]",
+		Use:   subcommandCreate,
 		Short: "Create a project",
 		Args:  cobra.ExactArgs(1),
 		RunE:  runProjectCreate,

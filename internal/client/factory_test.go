@@ -8,6 +8,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/dotenvcloud/cli/internal/config"
+	"github.com/dotenvcloud/cli/internal/constants"
+)
+
+const (
+	caseCustomBaseURL      = "with custom base URL"
+	customBaseURL          = "https://custom.api.com"
+	testBaseURL            = "https://api.test.com"
+	testAPIKey             = "test-api-key"
+	testOrgULID            = "test-org"
+	caseInsecureSkipVerify = "with insecure skip verify"
+	testAccessToken        = "test-access-token"
+	testOrgName            = "Test Org"
 )
 
 func TestNewFactory(t *testing.T) {
@@ -17,9 +29,9 @@ func TestNewFactory(t *testing.T) {
 		expected       string
 	}{
 		{
-			name:           "with custom base URL",
-			defaultBaseURL: "https://custom.api.com",
-			expected:       "https://custom.api.com",
+			name:           caseCustomBaseURL,
+			defaultBaseURL: customBaseURL,
+			expected:       customBaseURL,
 		},
 		{
 			name:           "with empty base URL",
@@ -38,7 +50,7 @@ func TestNewFactory(t *testing.T) {
 }
 
 func TestNewClient(t *testing.T) {
-	factory := NewFactory("https://api.test.com")
+	factory := NewFactory(testBaseURL)
 
 	tests := []struct {
 		name     string
@@ -48,8 +60,8 @@ func TestNewClient(t *testing.T) {
 		{
 			name: "with API key",
 			opts: Options{
-				BaseURL: "https://api.test.com",
-				APIKey:  "test-api-key",
+				BaseURL: testBaseURL,
+				APIKey:  testAPIKey,
 			},
 			validate: func(t *testing.T, client interface{}) {
 				assert.NotNil(t, client)
@@ -58,7 +70,7 @@ func TestNewClient(t *testing.T) {
 		{
 			name: "with bearer token",
 			opts: Options{
-				BaseURL:     "https://api.test.com",
+				BaseURL:     testBaseURL,
 				BearerToken: "test-bearer-token",
 			},
 			validate: func(t *testing.T, client interface{}) {
@@ -68,19 +80,19 @@ func TestNewClient(t *testing.T) {
 		{
 			name: "with organization",
 			opts: Options{
-				BaseURL:      "https://api.test.com",
-				APIKey:       "test-api-key",
-				Organization: "test-org",
+				BaseURL:      testBaseURL,
+				APIKey:       testAPIKey,
+				Organization: testOrgULID,
 			},
 			validate: func(t *testing.T, client interface{}) {
 				assert.NotNil(t, client)
 			},
 		},
 		{
-			name: "with insecure skip verify",
+			name: caseInsecureSkipVerify,
 			opts: Options{
-				BaseURL:            "https://api.test.com",
-				APIKey:             "test-api-key",
+				BaseURL:            testBaseURL,
+				APIKey:             testAPIKey,
 				InsecureSkipVerify: true,
 			},
 			validate: func(t *testing.T, client interface{}) {
@@ -98,7 +110,7 @@ func TestNewClient(t *testing.T) {
 }
 
 func TestNewUnauthenticatedClient(t *testing.T) {
-	factory := NewFactory("https://api.test.com")
+	factory := NewFactory(testBaseURL)
 
 	tests := []struct {
 		name               string
@@ -106,13 +118,13 @@ func TestNewUnauthenticatedClient(t *testing.T) {
 		insecureSkipVerify bool
 	}{
 		{
-			name:               "with custom base URL",
-			baseURL:            "https://custom.api.com",
+			name:               caseCustomBaseURL,
+			baseURL:            customBaseURL,
 			insecureSkipVerify: false,
 		},
 		{
-			name:               "with insecure skip verify",
-			baseURL:            "https://api.test.com",
+			name:               caseInsecureSkipVerify,
+			baseURL:            testBaseURL,
 			insecureSkipVerify: true,
 		},
 	}
@@ -126,7 +138,7 @@ func TestNewUnauthenticatedClient(t *testing.T) {
 }
 
 func TestNewClientFromAPIKey(t *testing.T) {
-	factory := NewFactory("https://api.test.com")
+	factory := NewFactory(testBaseURL)
 
 	tests := []struct {
 		name         string
@@ -136,14 +148,14 @@ func TestNewClientFromAPIKey(t *testing.T) {
 	}{
 		{
 			name:         "with all parameters",
-			apiKey:       "test-api-key",
-			baseURL:      "https://api.test.com",
-			organization: "test-org",
+			apiKey:       testAPIKey,
+			baseURL:      testBaseURL,
+			organization: testOrgULID,
 		},
 		{
 			name:         "without organization",
-			apiKey:       "test-api-key",
-			baseURL:      "https://api.test.com",
+			apiKey:       testAPIKey,
+			baseURL:      testBaseURL,
 			organization: "",
 		},
 	}
@@ -158,7 +170,7 @@ func TestNewClientFromAPIKey(t *testing.T) {
 
 //nolint:funlen // table-driven test covers many account-shape variants; splitting hurts readability
 func TestNewClientFromAccount(t *testing.T) {
-	factory := NewFactory("https://api.test.com")
+	factory := NewFactory(testBaseURL)
 
 	tests := []struct {
 		name        string
@@ -171,17 +183,17 @@ func TestNewClientFromAccount(t *testing.T) {
 			name: "OAuth account with valid token",
 			account: &config.Account{
 				Name:     "test-oauth",
-				APIURL:   "https://api.test.com",
-				AuthType: "oauth",
+				APIURL:   testBaseURL,
+				AuthType: constants.AuthTypeOAuth,
 				Auth: config.AuthData{
-					AccessToken: "test-access-token",
-					TokenType:   "Bearer",
+					AccessToken: testAccessToken,
+					TokenType:   constants.TokenTypeBearer,
 					ExpiresAt:   *futureTime(3600), // 1 hour from now
 				},
 				Organizations: []config.OrgInfo{
-					{ULID: "test-org", Name: "Test Org"},
+					{ULID: testOrgULID, Name: testOrgName},
 				},
-				CurrentOrganization: "test-org",
+				CurrentOrganization: testOrgULID,
 			},
 			includeOrg:  true,
 			expectError: false,
@@ -190,11 +202,11 @@ func TestNewClientFromAccount(t *testing.T) {
 			name: "OAuth account with expired token",
 			account: &config.Account{
 				Name:     "test-oauth-expired",
-				APIURL:   "https://api.test.com",
-				AuthType: "oauth",
+				APIURL:   testBaseURL,
+				AuthType: constants.AuthTypeOAuth,
 				Auth: config.AuthData{
-					AccessToken: "test-access-token",
-					TokenType:   "Bearer",
+					AccessToken: testAccessToken,
+					TokenType:   constants.TokenTypeBearer,
 					ExpiresAt:   *pastTime(3600), // 1 hour ago
 				},
 			},
@@ -206,14 +218,14 @@ func TestNewClientFromAccount(t *testing.T) {
 			name: "API key account",
 			account: &config.Account{
 				Name:     "test-apikey",
-				APIURL:   "https://api.test.com",
-				AuthType: "apikey",
+				APIURL:   testBaseURL,
+				AuthType: constants.AuthTypeAPIKey,
 				Auth: config.AuthData{
-					APIKey: "test-api-key",
+					APIKey: testAPIKey,
 				},
 				Organization: &config.OrgInfo{
-					ULID: "test-org",
-					Name: "Test Org",
+					ULID: testOrgULID,
+					Name: testOrgName,
 				},
 			},
 			includeOrg:  true,
@@ -223,8 +235,8 @@ func TestNewClientFromAccount(t *testing.T) {
 			name: "API key account without key",
 			account: &config.Account{
 				Name:     "test-no-key",
-				APIURL:   "https://api.test.com",
-				AuthType: "apikey",
+				APIURL:   testBaseURL,
+				AuthType: constants.AuthTypeAPIKey,
 				Auth: config.AuthData{
 					APIKey: "",
 				},
@@ -237,10 +249,10 @@ func TestNewClientFromAccount(t *testing.T) {
 			name: "account without organization when required",
 			account: &config.Account{
 				Name:     "test-no-org",
-				APIURL:   "https://api.test.com",
-				AuthType: "apikey",
+				APIURL:   testBaseURL,
+				AuthType: constants.AuthTypeAPIKey,
 				Auth: config.AuthData{
-					APIKey: "test-api-key",
+					APIKey: testAPIKey,
 				},
 			},
 			includeOrg:  true,

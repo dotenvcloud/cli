@@ -59,7 +59,7 @@ var (
 func init() {
 	// List command
 	apikeysListCmd = &cobra.Command{
-		Use:   "list",
+		Use:   subcommandList,
 		Short: "List all API keys",
 		Long:  `List all API keys for the current organization.`,
 		RunE:  runAPIKeysList,
@@ -67,7 +67,7 @@ func init() {
 
 	// Create command
 	apikeysCreateCmd = &cobra.Command{
-		Use:   "create [name]",
+		Use:   subcommandCreate,
 		Short: "Create a new API key",
 		Long: `Create a new API key with specified abilities (permissions).
 

@@ -72,7 +72,7 @@ func handleNotFoundError(err *dotenv.ErrNotFound) error {
 			"environment '%s' not found. Run 'dotenv list environments <project>/<target>' to see available environments",
 			err.ID,
 		)
-	case "secret":
+	case resourceSecret:
 		return fmt.Errorf("secret '%s' not found", err.ID)
 	default:
 		if err.ID != "" {

@@ -62,7 +62,7 @@ Resources:
   # List all resources as paths only
   dotenv list all --paths`,
 
-	ValidArgs: []string{"organizations", "projects", "targets", "environments", "accounts", "all"},
+	ValidArgs: []string{resourceOrganizations, resourceProjects, resourceTargets, resourceEnvironments, resourceAccounts, resourceAll},
 	PreRunE: func(cmd *cobra.Command, _ []string) error {
 		// Try to refresh organizations if needed
 		if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
@@ -113,9 +113,9 @@ func dispatchListResource(cmd *cobra.Command, resource string, args []string) er
 	switch resource {
 	case resourceAccounts:
 		return listAccounts(cmd)
-	case "organizations":
+	case resourceOrganizations:
 		return listOrganizations(cmd)
-	case "projects":
+	case resourceProjects:
 		return listProjects(cmd, "")
 	case resourceTargets:
 		if len(args) < 2 {
@@ -694,7 +694,7 @@ func collectAllResources(cmd *cobra.Command, client *dotenv.Client, projects []*
 	var resources []resourceInfo
 	for _, project := range projects {
 		resources = append(resources, resourceInfo{
-			Type:  "Project",
+			Type:  levelLabelProject,
 			Path:  project.Slug,
 			Name:  project.Name,
 			Count: project.SecretCount,
@@ -716,7 +716,7 @@ func collectProjectTargets(cmd *cobra.Command, client *dotenv.Client, project *d
 	var resources []resourceInfo
 	for _, target := range targets {
 		resources = append(resources, resourceInfo{
-			Type:        "Target",
+			Type:        levelLabelTarget,
 			Path:        fmt.Sprintf("%s/%s", project.Slug, target.Slug),
 			Name:        target.Name,
 			Description: target.Description,
@@ -738,7 +738,7 @@ func collectTargetEnvs(cmd *cobra.Command, client *dotenv.Client, projectSlug, t
 	var resources []resourceInfo
 	for _, env := range envs {
 		resources = append(resources, resourceInfo{
-			Type:        "Environment",
+			Type:        levelLabelEnvironment,
 			Path:        fmt.Sprintf("%s/%s/%s", projectSlug, targetSlug, env.Slug),
 			Name:        env.Name,
 			Description: env.Description,
@@ -778,7 +778,7 @@ func renderAllTable(resources []resourceInfo) error {
 			details = details[:37] + "..."
 		}
 		status := r.Status
-		if status == "" && r.Type != "Environment" {
+		if status == "" && r.Type != levelLabelEnvironment {
 			status = "-"
 		}
 		if err := table.Append([]string{

@@ -54,7 +54,7 @@ func (af *AuthFlow) Run(ctx context.Context, am *config.AccountManager) error {
 	}
 
 	callbackServer := NewCallbackServer(state)
-	if _, err = callbackServer.FindAvailablePort(); err != nil {
+	if _, err = callbackServer.FindAvailablePort(ctx); err != nil {
 		return fmt.Errorf("failed to find available port: %w", err)
 	}
 

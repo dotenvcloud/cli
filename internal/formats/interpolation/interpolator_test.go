@@ -7,9 +7,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	userName      = "john"
+	refB          = "${B}"
+	refA          = "${A}"
+	userVar       = "USER"
+	plainText     = "No variables here"
+	unknownVarRef = "${UNKNOWN_VAR}"
+)
+
 func TestInterpolator_Basic(t *testing.T) {
 	vars := map[string]string{
-		"USER":     "john",
+		userVar:    userName,
 		"HOME":     "/home/john",
 		"APP_NAME": "myapp",
 	}
@@ -43,13 +52,13 @@ func TestInterpolator_Basic(t *testing.T) {
 		},
 		{
 			name:  "no substitution",
-			input: "No variables here",
-			want:  "No variables here",
+			input: plainText,
+			want:  plainText,
 		},
 		{
 			name:  "keep unresolved",
-			input: "${UNKNOWN_VAR}",
-			want:  "${UNKNOWN_VAR}",
+			input: unknownVarRef,
+			want:  unknownVarRef,
 		},
 	}
 
@@ -98,9 +107,9 @@ func TestInterpolator_Recursive(t *testing.T) {
 
 func TestInterpolator_CircularReference(t *testing.T) {
 	vars := map[string]string{
-		"A": "${B}",
+		"A": refB,
 		"B": "${C}",
-		"C": "${A}",
+		"C": refA,
 	}
 
 	i := NewInterpolator(vars, &Options{
@@ -108,15 +117,15 @@ func TestInterpolator_CircularReference(t *testing.T) {
 		MaxDepth:         10,
 	})
 
-	_, err := i.Interpolate("${A}")
+	_, err := i.Interpolate(refA)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "circular reference")
 }
 
 func TestInterpolator_MaxDepth(t *testing.T) {
 	vars := map[string]string{
-		"A": "${B}",
-		"B": "${A}",
+		"A": refB,
+		"B": refA,
 	}
 
 	i := NewInterpolator(vars, &Options{
@@ -124,7 +133,7 @@ func TestInterpolator_MaxDepth(t *testing.T) {
 		MaxDepth:         2,
 	})
 
-	_, err := i.Interpolate("${A}")
+	_, err := i.Interpolate(refA)
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "maximum interpolation depth exceeded")
 }
@@ -150,7 +159,7 @@ func TestInterpolator_Map(t *testing.T) {
 
 func TestInterpolator_ComplexPatterns(t *testing.T) {
 	vars := map[string]string{
-		"USER":   "john",
+		userVar:  userName,
 		"DOMAIN": "example.com",
 		"PORT":   "8080",
 		"SECURE": "true",

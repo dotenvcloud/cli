@@ -259,7 +259,7 @@ func buildSecretSets(ctx context.Context, client *dotenv.Client, project *dotenv
 	var sets []secretSet
 
 	if projectFile != "" {
-		sets = append(sets, secretSet{level: "project", file: projectFile, slug: project.Slug})
+		sets = append(sets, secretSet{level: resourceProject, file: projectFile, slug: project.Slug})
 	}
 
 	if targetFile != "" {
@@ -268,7 +268,7 @@ func buildSecretSets(ctx context.Context, client *dotenv.Client, project *dotenv
 			return nil, err
 		}
 		sets = append(sets, secretSet{
-			level: "target", file: targetFile, slug: project.Slug, target: targetSlug,
+			level: resourceTarget, file: targetFile, slug: project.Slug, target: targetSlug,
 		})
 	}
 
@@ -282,7 +282,7 @@ func buildSecretSets(ctx context.Context, client *dotenv.Client, project *dotenv
 			return nil, err
 		}
 		sets = append(sets, secretSet{
-			level: "environment", file: envFile, slug: project.Slug,
+			level: resourceEnvironment, file: envFile, slug: project.Slug,
 			target: targetSlug, env: envSlug,
 		})
 	}

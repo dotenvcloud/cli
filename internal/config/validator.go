@@ -135,12 +135,13 @@ func (v *Validator) ValidateConfig(config *Config) error {
 		}
 
 		// Validate account based on type
-		if account.AuthType == constants.AuthTypeOAuth {
+		switch account.AuthType {
+		case constants.AuthTypeOAuth:
 			// OAuth accounts must have organizations
 			if len(account.Organizations) == 0 {
 				return fmt.Errorf("account '%s': OAuth account has no organizations", name)
 			}
-		} else if account.AuthType == constants.AuthTypeAPIKey {
+		case constants.AuthTypeAPIKey:
 			// API key accounts must have organization info
 			if account.Organization == nil {
 				return fmt.Errorf("account '%s': API key account missing organization info", name)

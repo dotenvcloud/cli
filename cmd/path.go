@@ -139,7 +139,7 @@ func searchResources(ctx context.Context, client *dotenv.Client, searchTerm stri
 	for _, project := range projects {
 		if matchesSearch(project.Name, project.Slug, searchTerm, searchRegex) {
 			matches = append(matches, resourceMatch{
-				Type: "Project",
+				Type: levelLabelProject,
 				Path: project.Slug,
 				Name: project.Name,
 			})
@@ -165,7 +165,7 @@ func searchProjectTargets(
 	for _, target := range targets {
 		if matchesSearch(target.Name, target.Slug, searchTerm, searchRegex) {
 			matches = append(matches, resourceMatch{
-				Type: "Target",
+				Type: levelLabelTarget,
 				Path: fmt.Sprintf("%s/%s", project.Slug, target.Slug),
 				Name: target.Name,
 			})
@@ -191,7 +191,7 @@ func searchTargetEnvs(
 	for _, env := range envs {
 		if matchesSearch(env.Name, env.Slug, searchTerm, searchRegex) {
 			matches = append(matches, resourceMatch{
-				Type: "Environment",
+				Type: levelLabelEnvironment,
 				Path: fmt.Sprintf("%s/%s/%s", projectSlug, targetSlug, env.Slug),
 				Name: env.Name,
 			})

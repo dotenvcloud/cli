@@ -8,6 +8,8 @@ import (
 	"github.com/dotenvcloud/cli/internal/constants"
 )
 
+const defaultOutputFormat = "env"
+
 // Config represents the complete CLI configuration
 type Config struct {
 	Version          string             `yaml:"version"`
@@ -90,13 +92,13 @@ func DefaultConfig() *Config {
 		TelemetryEnabled: false,
 		Accounts:         make(map[string]Account),
 		Preferences: Preferences{
-			DefaultFormat: "env",
+			DefaultFormat: defaultOutputFormat,
 			ColorOutput:   true,
 			AutoUpdate:    true,
 			UpdateChannel: "stable",
 			DefaultPullOptions: PullOptions{
 				ResolveVariables: false,
-				OutputFormat:     "env",
+				OutputFormat:     defaultOutputFormat,
 			},
 		},
 	}

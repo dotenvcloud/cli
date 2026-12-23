@@ -5,8 +5,8 @@ import (
 )
 
 var refreshCmd = &cobra.Command{
-	Use:   "refresh",
-	Short: "Refresh OAuth tokens for the current account",
+	Use:   subcommandRefresh,
+	Short: refreshShort,
 	Long: `Refresh OAuth tokens for the current account. This is an alias for 'dotenv account refresh'.
 
 This is useful when:

@@ -35,7 +35,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # go.mod requires go 1.26 (crypto/pbkdf2 + workspace toolchain), so older
         # toolchains can't build the module under GOTOOLCHAIN=local.
-        go: ['1.26.12']
+        go: ['1.27.5']
     steps:
       - name: Mint GitHub App token (SDK access)
         id: app-token
@@ -88,7 +88,7 @@ jobs:
         run: go test -v -tags=integration ./test/integration/...
 
       - name: Run compatibility tests
-        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26'
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.5'
         shell: bash
         run: make test-compatibility
 
@@ -110,7 +110,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache: true
 
       - name: Configure git for private SDK module
@@ -124,7 +124,7 @@ jobs:
       - name: Install golangci-lint
         # Built with the same Go that runs the lint, so the config's
         # targeted Go version is never higher than the linter's own.
-        run: go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 
       - name: Run golangci-lint
         run: golangci-lint run --timeout=5m
@@ -156,7 +156,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache: true
 
       - name: Configure git for private SDK module
@@ -211,7 +211,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache: true
 
       - name: Configure git for private SDK module

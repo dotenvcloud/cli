@@ -28,7 +28,7 @@ This project and everyone participating in it is governed by our Code of Conduct
 
 ### Prerequisites
 
-- Go 1.21 or higher
+- Go 1.26 or higher
 - Git
 - Make
 - A GitHub account
@@ -81,7 +81,7 @@ What you expected to happen.
 **Environment:**
  - OS: [e.g. macOS 12.0]
  - CLI Version: [e.g. 1.0.0]
- - Go Version: [e.g. 1.21]
+ - Go Version: [e.g. 1.27.5]
 
 **Additional context**
 Add any other context about the problem here.
