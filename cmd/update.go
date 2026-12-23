@@ -185,7 +185,7 @@ func installUpdate(ctx context.Context, release *ReleaseInfo) error {
 	}
 
 	ui.PrintSuccessf("Successfully updated to version %s!", release.TagName)
-	cmd := exec.Command(exePath, "version")
+	cmd := exec.CommandContext(ctx, exePath, "version")
 	output, _ := cmd.Output()
 	fmt.Print(string(output))
 	return nil
@@ -259,17 +259,17 @@ func replaceBinary(srcPath, exePath string) error {
 	if err := os.Rename(srcPath, exePath); err == nil {
 		return nil
 	}
-	return copyFile(srcPath, exePath)
+	return copyFile(srcPath, exePath, 0o755)
 }
 
-func copyFile(src, dst string) error {
+func copyFile(src, dst string, perm os.FileMode) error {
 	input, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer input.Close()
 
-	output, err := os.Create(dst)
+	output, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}
@@ -278,5 +278,5 @@ func copyFile(src, dst string) error {
 	if _, err := io.Copy(output, input); err != nil {
 		return err
 	}
-	return output.Chmod(0o755)
+	return output.Chmod(perm)
 }

@@ -191,20 +191,21 @@ func writePullOutput(cmd *cobra.Command, output string) error {
 		return nil
 	}
 
-	dir := filepath.Dir(pullOutput)
+	path := filepath.Clean(pullOutput)
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("failed to create directory '%s': %w", dir, err)
 	}
 
-	if err := backupExistingFile(pullOutput); err != nil {
+	if err := backupExistingFile(path); err != nil {
 		return err
 	}
 
-	if err := os.WriteFile(pullOutput, []byte(output), 0o600); err != nil {
-		return fmt.Errorf("failed to write secrets to file '%s': %w", pullOutput, err)
+	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
+		return fmt.Errorf("failed to write secrets to file '%s': %w", path, err)
 	}
 	if !pullQuiet {
-		ui.PrintSuccessf("Secrets written to %s", pullOutput)
+		ui.PrintSuccessf("Secrets written to %s", path)
 	}
 	return nil
 }
@@ -223,11 +224,7 @@ func backupExistingFile(path string) error {
 			return fmt.Errorf("operation canceled by user")
 		}
 	}
-	existingData, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("failed to read existing file '%s' for backup: %w", path, err)
-	}
-	if err := os.WriteFile(backupPath, existingData, 0o600); err != nil {
+	if err := copyFile(path, backupPath, 0o600); err != nil {
 		return fmt.Errorf("failed to create backup file '%s': %w", backupPath, err)
 	}
 	if !pullQuiet {
