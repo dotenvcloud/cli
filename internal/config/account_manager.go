@@ -7,6 +7,15 @@ import (
 	"github.com/dotenvcloud/cli/internal/constants"
 )
 
+const (
+	accountFieldAuth                   = "auth"
+	accountFieldOrganization           = "organization"
+	accountFieldOrganizationFetchedAt  = "organization_fetched_at"
+	accountFieldOrganizations          = "organizations"
+	accountFieldCurrentOrganization    = "current_organization"
+	accountFieldOrganizationsFetchedAt = "organizations_fetched_at"
+)
+
 // AccountManager manages accounts in the configuration
 type AccountManager struct {
 	config *Config
@@ -87,11 +96,11 @@ func (am *AccountManager) CreateWithAPIKey(name, apiURL, apiKey string, orgInfo 
 
 	// Update with API key and organization
 	updates := map[string]interface{}{
-		"auth": AuthData{
+		accountFieldAuth: AuthData{
 			APIKey: apiKey,
 		},
-		"organization":            orgInfo,
-		"organization_fetched_at": time.Now(),
+		accountFieldOrganization:          orgInfo,
+		accountFieldOrganizationFetchedAt: time.Now(),
 	}
 
 	return am.Update(name, updates)
@@ -105,16 +114,16 @@ func (am *AccountManager) CreateWithOAuth(name, apiURL string, tokens TokenRespo
 
 	// Update with OAuth data
 	updates := map[string]interface{}{
-		"auth": AuthData{
+		accountFieldAuth: AuthData{
 			AccessToken:           tokens.AccessToken,
 			RefreshToken:          tokens.RefreshToken,
 			TokenType:             tokens.TokenType,
 			ExpiresAt:             time.Now().Add(time.Duration(tokens.ExpiresIn) * time.Second),
 			RefreshTokenExpiresAt: time.Now().Add(60 * 24 * time.Hour), // 60 days default (matching web app)
 		},
-		"organizations":            orgs,
-		"current_organization":     selectedOrgULID,
-		"organizations_fetched_at": time.Now(),
+		accountFieldOrganizations:          orgs,
+		accountFieldCurrentOrganization:    selectedOrgULID,
+		accountFieldOrganizationsFetchedAt: time.Now(),
 	}
 
 	return am.Update(name, updates)
@@ -158,7 +167,7 @@ func applyStringField(account *Account, key string, value interface{}) bool {
 		account.AuthType = v
 	case "api_url":
 		account.APIURL = v
-	case "current_organization":
+	case accountFieldCurrentOrganization:
 		account.CurrentOrganization = v
 	default:
 		return false
@@ -168,17 +177,17 @@ func applyStringField(account *Account, key string, value interface{}) bool {
 
 func applyComplexField(account *Account, key string, value interface{}) bool {
 	switch key {
-	case "auth":
+	case accountFieldAuth:
 		if v, ok := value.(AuthData); ok {
 			account.Auth = v
 			return true
 		}
-	case "organizations":
+	case accountFieldOrganizations:
 		if v, ok := value.([]OrgInfo); ok {
 			account.Organizations = v
 			return true
 		}
-	case "organization":
+	case accountFieldOrganization:
 		if v, ok := value.(*OrgInfo); ok {
 			account.Organization = v
 			return true
@@ -194,9 +203,9 @@ func applyTimeField(account *Account, key string, value interface{}) {
 	}
 	t := v
 	switch key {
-	case "organizations_fetched_at":
+	case accountFieldOrganizationsFetchedAt:
 		account.OrganizationsFetchedAt = &t
-	case "organization_fetched_at":
+	case accountFieldOrganizationFetchedAt:
 		account.OrganizationFetchedAt = &t
 	}
 }
@@ -254,7 +263,7 @@ func (am *AccountManager) Rename(oldName, newName string) error {
 // RefreshToken updates OAuth tokens
 func (am *AccountManager) RefreshToken(name string, tokens TokenResponse) error {
 	updates := map[string]interface{}{
-		"auth": AuthData{
+		accountFieldAuth: AuthData{
 			AccessToken:           tokens.AccessToken,
 			RefreshToken:          tokens.RefreshToken,
 			TokenType:             tokens.TokenType,

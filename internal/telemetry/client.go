@@ -14,6 +14,8 @@ import (
 	"github.com/dotenvcloud/cli/internal/build"
 )
 
+const propertyCommand = "command"
+
 // Event represents a telemetry event
 type Event struct {
 	ID         string                 `json:"id"`
@@ -191,7 +193,7 @@ func eventToRequest(e *Event) dotenv.TelemetryRequest {
 		AnonymousID: e.Context.AnalyticsID,
 	}
 
-	if v, ok := e.Properties["command"].(string); ok {
+	if v, ok := e.Properties[propertyCommand].(string); ok {
 		req.Command = v
 	}
 	if v, ok := e.Properties["duration"].(int64); ok {
@@ -247,10 +249,10 @@ func (c *Client) TrackError(command string, err error) {
 	errMsg := fmt.Sprintf("%T", err)
 
 	if err := c.Track("cli.error", map[string]interface{}{
-		"command":    command,
-		"error_type": errMsg,
-		"os":         runtime.GOOS,
-		"arch":       runtime.GOARCH,
+		propertyCommand: command,
+		"error_type":    errMsg,
+		"os":            runtime.GOOS,
+		"arch":          runtime.GOARCH,
 	}); err != nil {
 		// Telemetry is best-effort; ignore submission failures.
 		_ = err
@@ -260,9 +262,9 @@ func (c *Client) TrackError(command string, err error) {
 // TrackCommand tracks a command execution
 func (c *Client) TrackCommand(command string, duration time.Duration, success bool) {
 	if err := c.Track("cli.command", map[string]interface{}{
-		"command":  command,
-		"duration": duration.Milliseconds(),
-		"success":  success,
+		propertyCommand: command,
+		"duration":      duration.Milliseconds(),
+		"success":       success,
 	}); err != nil {
 		// Telemetry is best-effort; ignore submission failures.
 		_ = err

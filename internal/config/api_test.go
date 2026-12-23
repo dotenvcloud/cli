@@ -9,6 +9,14 @@ import (
 	"github.com/dotenvcloud/cli/internal/constants"
 )
 
+const (
+	localAPIURL   = "http://localhost:8000"
+	envFlagTrue   = "true"
+	customAPIURL  = "https://custom.api.url"
+	accountAPIURL = "https://account.api.url"
+	testAPIURL    = "https://test.api.url"
+)
+
 func TestGetAPIURL(t *testing.T) {
 	// Save original env value
 	originalEnv := os.Getenv(EnvAPIURL)
@@ -28,15 +36,15 @@ func TestGetAPIURL(t *testing.T) {
 	}{
 		{
 			name:       "environment variable takes precedence",
-			envValue:   "https://custom.api.url",
-			defaultURL: "https://account.api.url",
-			expected:   "https://custom.api.url",
+			envValue:   customAPIURL,
+			defaultURL: accountAPIURL,
+			expected:   customAPIURL,
 		},
 		{
 			name:       "uses provided default when no env",
 			envValue:   "",
-			defaultURL: "https://account.api.url",
-			expected:   "https://account.api.url",
+			defaultURL: accountAPIURL,
+			expected:   accountAPIURL,
 		},
 		{
 			name:       "falls back to default API URL",
@@ -84,8 +92,8 @@ func TestGetDefaultAPIURL(t *testing.T) {
 	}{
 		{
 			name:     "returns env value when set",
-			envValue: "https://test.api.url",
-			expected: "https://test.api.url",
+			envValue: testAPIURL,
+			expected: testAPIURL,
 		},
 		{
 			name:     "returns default when no env",
@@ -129,12 +137,12 @@ func TestShouldSkipTLSVerify(t *testing.T) {
 		{
 			name:     "honored for localhost",
 			envValue: "1",
-			apiURL:   "http://localhost:8000",
+			apiURL:   localAPIURL,
 			expected: true,
 		},
 		{
 			name:     "honored for 127.0.0.1",
-			envValue: "true",
+			envValue: envFlagTrue,
 			apiURL:   "https://127.0.0.1:8443",
 			expected: true,
 		},
@@ -152,14 +160,14 @@ func TestShouldSkipTLSVerify(t *testing.T) {
 		},
 		{
 			name:     "ignored for arbitrary remote host even when set",
-			envValue: "true",
+			envValue: envFlagTrue,
 			apiURL:   "https://evil.example.com",
 			expected: false,
 		},
 		{
 			name:     "returns false when not set",
 			envValue: "",
-			apiURL:   "http://localhost:8000",
+			apiURL:   localAPIURL,
 			expected: false,
 		},
 	}

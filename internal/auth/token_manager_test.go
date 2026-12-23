@@ -14,6 +14,8 @@ import (
 	"github.com/dotenvcloud/cli/internal/constants"
 )
 
+const validAccessToken = "valid-token"
+
 // setupTestConfig creates a test configuration directory with a default config file
 func setupTestConfig(t *testing.T) *config.AccountManager {
 	configDir := t.TempDir()
@@ -69,7 +71,7 @@ func TestTokenManager_RefreshTokenIfNeeded_ValidToken(t *testing.T) {
 	account := &config.Account{
 		AuthType: constants.AuthTypeOAuth,
 		Auth: config.AuthData{
-			AccessToken: "valid-token",
+			AccessToken: validAccessToken,
 			ExpiresAt:   time.Now().Add(1 * time.Hour),
 		},
 	}
@@ -111,7 +113,7 @@ func TestTokenManager_RefreshOrganizationsIfNeeded_NoRefreshNeeded(t *testing.T)
 	account := &config.Account{
 		AuthType: constants.AuthTypeOAuth,
 		Auth: config.AuthData{
-			AccessToken: "valid-token",
+			AccessToken: validAccessToken,
 			ExpiresAt:   time.Now().Add(1 * time.Hour),
 		},
 		OrganizationsFetchedAt: &fetchedAt,

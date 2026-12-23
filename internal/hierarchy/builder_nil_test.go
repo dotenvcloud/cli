@@ -4,6 +4,8 @@ import (
 	"testing"
 )
 
+const nilTestName = "test"
+
 func TestNode_SortChildren_NilSafety(t *testing.T) {
 	tests := []struct {
 		name string
@@ -16,14 +18,14 @@ func TestNode_SortChildren_NilSafety(t *testing.T) {
 		{
 			name: "node with nil children",
 			node: &Node{
-				Name:     "test",
+				Name:     nilTestName,
 				Children: nil,
 			},
 		},
 		{
 			name: "node with empty children",
 			node: &Node{
-				Name:     "test",
+				Name:     nilTestName,
 				Children: []*Node{},
 			},
 		},

@@ -2,22 +2,30 @@ package config
 
 import "testing"
 
+const (
+	resolverEnvAPIURL     = "https://env.example"
+	storedAccountName     = "stored"
+	resolverEnvOrg        = "org-env"
+	resolverEnvAPIKey     = "ENVKEY"
+	resolverAccountAPIURL = "https://acct.example"
+)
+
 func TestResolveAuth_EnvAPIKeyWinsOverAccount(t *testing.T) {
-	env := &EnvConfig{APIKey: "ENVKEY", Organization: "org-env", APIURL: "https://env.example"}
-	acct := &Account{Name: "stored", APIURL: "https://acct.example"}
+	env := &EnvConfig{APIKey: resolverEnvAPIKey, Organization: resolverEnvOrg, APIURL: resolverEnvAPIURL}
+	acct := &Account{Name: storedAccountName, APIURL: resolverAccountAPIURL}
 
 	got := ResolveAuth("", env, acct)
 
 	if got.Source != AuthSourceEnv {
 		t.Fatalf("Source = %s, want %s", got.Source, AuthSourceEnv)
 	}
-	if got.APIKey != "ENVKEY" {
+	if got.APIKey != resolverEnvAPIKey {
 		t.Fatalf("APIKey = %q, want ENVKEY", got.APIKey)
 	}
-	if got.Organization != "org-env" {
+	if got.Organization != resolverEnvOrg {
 		t.Fatalf("Organization = %q, want org-env", got.Organization)
 	}
-	if got.APIURL != "https://env.example" {
+	if got.APIURL != resolverEnvAPIURL {
 		t.Fatalf("APIURL = %q, want https://env.example", got.APIURL)
 	}
 	if got.UsesAccountStore {
@@ -26,7 +34,7 @@ func TestResolveAuth_EnvAPIKeyWinsOverAccount(t *testing.T) {
 }
 
 func TestResolveAuth_FlagAPIKeyWins(t *testing.T) {
-	got := ResolveAuth("FLAGKEY", &EnvConfig{}, &Account{Name: "stored"})
+	got := ResolveAuth("FLAGKEY", &EnvConfig{}, &Account{Name: storedAccountName})
 
 	if got.Source != AuthSourceEnv || got.APIKey != "FLAGKEY" {
 		t.Fatalf("got %+v, want env source with FLAGKEY", got)
@@ -37,7 +45,7 @@ func TestResolveAuth_FlagAPIKeyWins(t *testing.T) {
 }
 
 func TestResolveAuth_AccountWhenNoEnvCredential(t *testing.T) {
-	acct := &Account{Name: "stored", APIURL: "https://acct.example"}
+	acct := &Account{Name: storedAccountName, APIURL: resolverAccountAPIURL}
 
 	got := ResolveAuth("", &EnvConfig{}, acct)
 
@@ -47,13 +55,13 @@ func TestResolveAuth_AccountWhenNoEnvCredential(t *testing.T) {
 	if !got.UsesAccountStore {
 		t.Fatal("account mode must use the account store")
 	}
-	if got.Label != "stored" {
+	if got.Label != storedAccountName {
 		t.Fatalf("Label = %q, want stored", got.Label)
 	}
 	if got.Account != acct {
 		t.Fatal("Account not threaded through")
 	}
-	if got.APIURL != "https://acct.example" {
+	if got.APIURL != resolverAccountAPIURL {
 		t.Fatalf("APIURL = %q, want account URL", got.APIURL)
 	}
 }

@@ -11,6 +11,17 @@ import (
 	"github.com/dotenvcloud/cli/internal/formats"
 )
 
+const (
+	testValue1   = "value1"
+	testValue2   = "value2"
+	testValue3   = "value3"
+	testKey1     = "KEY1"
+	testKey2     = "KEY2"
+	testKey3     = "KEY3"
+	testMixedKey = "MIXED"
+	plainValue   = "value"
+)
+
 //nolint:funlen // table-driven test covers many .env parse variants; splitting hurts readability
 func TestParser_Parse(t *testing.T) {
 	tests := []struct {
@@ -25,9 +36,9 @@ func TestParser_Parse(t *testing.T) {
 KEY2=value2
 KEY3=value3`,
 			want: map[string]string{
-				"KEY1": "value1",
-				"KEY2": "value2",
-				"KEY3": "value3",
+				testKey1: testValue1,
+				testKey2: testValue2,
+				testKey3: testValue3,
 			},
 		},
 		{
@@ -36,9 +47,9 @@ KEY3=value3`,
 DOUBLE="double quoted"
 MIXED="contains 'single' quotes"`,
 			want: map[string]string{
-				"SINGLE": "single quoted",
-				"DOUBLE": "double quoted",
-				"MIXED":  "contains 'single' quotes",
+				"SINGLE":     "single quoted",
+				"DOUBLE":     "double quoted",
+				testMixedKey: "contains 'single' quotes",
 			},
 		},
 		{
@@ -68,9 +79,9 @@ KEY1=value1
 KEY2=value2
 KEY3=value3 # inline comment`,
 			want: map[string]string{
-				"KEY1": "value1",
-				"KEY2": "value2",
-				"KEY3": "value3",
+				testKey1: testValue1,
+				testKey2: testValue2,
+				testKey3: testValue3,
 			},
 		},
 		{
@@ -101,9 +112,9 @@ PATH=/usr/local/bin:/usr/bin`,
 CHINESE=你好世界
 MIXED="Unicode: 你好 👋"`,
 			want: map[string]string{
-				"EMOJI":   "Hello 👋 World 🌍",
-				"CHINESE": "你好世界",
-				"MIXED":   "Unicode: 你好 👋",
+				"EMOJI":      "Hello 👋 World 🌍",
+				"CHINESE":    "你好世界",
+				testMixedKey: "Unicode: 你好 👋",
 			},
 		},
 		{
@@ -113,10 +124,10 @@ SPACE_AFTER= value
 SPACE_BOTH = value
 NO_SPACE=value`,
 			want: map[string]string{
-				"SPACE_BEFORE": "value",
-				"SPACE_AFTER":  "value",
-				"SPACE_BOTH":   "value",
-				"NO_SPACE":     "value",
+				"SPACE_BEFORE": plainValue,
+				"SPACE_AFTER":  plainValue,
+				"SPACE_BOTH":   plainValue,
+				"NO_SPACE":     plainValue,
 			},
 		},
 		{
@@ -125,9 +136,9 @@ NO_SPACE=value`,
 export KEY2="value2"
 KEY3=value3`,
 			want: map[string]string{
-				"KEY1": "value1",
-				"KEY2": "value2",
-				"KEY3": "value3",
+				testKey1: testValue1,
+				testKey2: testValue2,
+				testKey3: testValue3,
 			},
 		},
 	}
@@ -218,9 +229,9 @@ func TestParser_WindowsLineEndings(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, map[string]string{
-		"KEY1": "value1",
-		"KEY2": "value2",
-		"KEY3": "value3",
+		testKey1: testValue1,
+		testKey2: testValue2,
+		testKey3: testValue3,
 	}, got)
 }
 

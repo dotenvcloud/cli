@@ -7,6 +7,19 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+const (
+	testOrgName     = "Test Org"
+	caseValidUpper  = "valid ULID uppercase"
+	caseValidLower  = "valid ULID lowercase"
+	caseEmptyString = "empty string"
+	validULID       = "01HKT3M4Y8Z5V6R9S7X2F0Q3WE"
+	validULIDLower  = "01hkt3m4y8z5v6r9s7x2f0q3we"
+	shortULID       = "01HKT3M4Y8Z5V6R9"
+	longULID        = "01HKT3M4Y8Z5V6R9S7X2F0Q3WE1"
+	invalidCharULID = "01HKT3M4Y8Z5V6R9S7X2F0Q3W!"
+	errULIDLength   = "ULID must be exactly 26 characters long"
+)
+
 func TestValidateULID(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -15,13 +28,13 @@ func TestValidateULID(t *testing.T) {
 		errorMsg  string
 	}{
 		{
-			name:      "valid ULID uppercase",
-			ulid:      "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			name:      caseValidUpper,
+			ulid:      validULID,
 			wantError: false,
 		},
 		{
-			name:      "valid ULID lowercase",
-			ulid:      "01hkt3m4y8z5v6r9s7x2f0q3we",
+			name:      caseValidLower,
+			ulid:      validULIDLower,
 			wantError: false,
 		},
 		{
@@ -37,19 +50,19 @@ func TestValidateULID(t *testing.T) {
 		},
 		{
 			name:      "ULID too short",
-			ulid:      "01HKT3M4Y8Z5V6R9",
+			ulid:      shortULID,
 			wantError: true,
-			errorMsg:  "ULID must be exactly 26 characters long",
+			errorMsg:  errULIDLength,
 		},
 		{
 			name:      "ULID too long",
-			ulid:      "01HKT3M4Y8Z5V6R9S7X2F0Q3WE1",
+			ulid:      longULID,
 			wantError: true,
-			errorMsg:  "ULID must be exactly 26 characters long",
+			errorMsg:  errULIDLength,
 		},
 		{
 			name:      "ULID with invalid characters",
-			ulid:      "01HKT3M4Y8Z5V6R9S7X2F0Q3W!",
+			ulid:      invalidCharULID,
 			wantError: true,
 			errorMsg:  "ULID contains invalid characters",
 		},
@@ -57,7 +70,7 @@ func TestValidateULID(t *testing.T) {
 			name:      "ULID with spaces",
 			ulid:      "01HKT 3M4Y8Z5V6R9S7X2F0Q3WE",
 			wantError: true,
-			errorMsg:  "ULID must be exactly 26 characters long",
+			errorMsg:  errULIDLength,
 		},
 	}
 
@@ -83,33 +96,33 @@ func TestIsValidULID(t *testing.T) {
 		expected bool
 	}{
 		{
-			name:     "valid ULID uppercase",
-			ulid:     "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			name:     caseValidUpper,
+			ulid:     validULID,
 			expected: true,
 		},
 		{
-			name:     "valid ULID lowercase",
-			ulid:     "01hkt3m4y8z5v6r9s7x2f0q3we",
+			name:     caseValidLower,
+			ulid:     validULIDLower,
 			expected: true,
 		},
 		{
-			name:     "empty string",
+			name:     caseEmptyString,
 			ulid:     "",
 			expected: false,
 		},
 		{
 			name:     "too short",
-			ulid:     "01HKT3M4Y8Z5V6R9",
+			ulid:     shortULID,
 			expected: false,
 		},
 		{
 			name:     "too long",
-			ulid:     "01HKT3M4Y8Z5V6R9S7X2F0Q3WE1",
+			ulid:     longULID,
 			expected: false,
 		},
 		{
 			name:     "invalid characters",
-			ulid:     "01HKT3M4Y8Z5V6R9S7X2F0Q3W!",
+			ulid:     invalidCharULID,
 			expected: false,
 		},
 	}
@@ -137,26 +150,26 @@ func TestGetULIDFromOrg(t *testing.T) {
 			name: "organization with ULID field",
 			org: &dotenv.Organization{
 				ID:   "some-id",
-				ULID: "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
-				Name: "Test Org",
+				ULID: validULID,
+				Name: testOrgName,
 			},
-			expected: "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected: validULID,
 		},
 		{
 			name: "organization without ULID field",
 			org: &dotenv.Organization{
-				ID:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+				ID:   validULID,
 				ULID: "",
-				Name: "Test Org",
+				Name: testOrgName,
 			},
-			expected: "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected: validULID,
 		},
 		{
 			name: "organization with empty ULID and ID",
 			org: &dotenv.Organization{
 				ID:   "",
 				ULID: "",
-				Name: "Test Org",
+				Name: testOrgName,
 			},
 			expected: "",
 		},
@@ -178,23 +191,23 @@ func TestExtractULIDFromIdentifier(t *testing.T) {
 	}{
 		{
 			name:       "plain ULID",
-			identifier: "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
-			expected:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			identifier: validULID,
+			expected:   validULID,
 		},
 		{
 			name:       "ULID in parentheses",
 			identifier: "Test Org (01HKT3M4Y8Z5V6R9S7X2F0Q3WE)",
-			expected:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected:   validULID,
 		},
 		{
 			name:       "ULID with text before",
 			identifier: "Organization: 01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
-			expected:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected:   validULID,
 		},
 		{
 			name:       "multiple ULIDs (takes first)",
 			identifier: "01HKT3M4Y8Z5V6R9S7X2F0Q3WE and 01HKT3M4Y8Z5V6R9S7X2F0Q3WF",
-			expected:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected:   validULID,
 		},
 		{
 			name:       "no ULID present",
@@ -202,19 +215,19 @@ func TestExtractULIDFromIdentifier(t *testing.T) {
 			expected:   "",
 		},
 		{
-			name:       "empty string",
+			name:       caseEmptyString,
 			identifier: "",
 			expected:   "",
 		},
 		{
 			name:       "lowercase ULID",
 			identifier: "org (01hkt3m4y8z5v6r9s7x2f0q3we)",
-			expected:   "01hkt3m4y8z5v6r9s7x2f0q3we",
+			expected:   validULIDLower,
 		},
 		{
 			name:       "ULID in URL format",
 			identifier: "/organizations/01HKT3M4Y8Z5V6R9S7X2F0Q3WE/settings",
-			expected:   "01HKT3M4Y8Z5V6R9S7X2F0Q3WE",
+			expected:   validULID,
 		},
 	}
 
