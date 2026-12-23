@@ -236,7 +236,7 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		got, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
 		require.NoError(t, err)
 		require.Equal(t, "", got)
-		require.Equal(t, "", proof)
+		require.Equal(t, dotenv.KeyProofs{}, proof)
 	})
 
 	t.Run("client-managed push derives the key proof from the descriptor params", func(t *testing.T) {
@@ -256,8 +256,10 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		require.NoError(t, kerr)
 		require.Equal(t, string(wantKey), encKey)
 
-		want, derr := dotenv.DeriveKeyProof("myclientkey", encKeyTestSalt, encKeyTestIters)
+		want, derr := dotenv.DeriveKeyProofs("myclientkey", encKeyTestSalt, encKeyTestIters)
 		require.NoError(t, derr)
 		require.Equal(t, want, proof)
+		require.True(t, strings.HasPrefix(proof.V2, "v2:"))
+		require.NotEmpty(t, proof.Legacy)
 	})
 }

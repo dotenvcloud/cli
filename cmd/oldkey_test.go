@@ -11,29 +11,35 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 )
 
-// makeOldKeyDescriptor builds a key-history descriptor whose proof matches key.
-func makeOldKeyDescriptor(t *testing.T, key string) *dotenv.EncryptionKeyVersion {
-	t.Helper()
-	salt, proof, iterations, err := dotenv.GenerateKeyProof(key)
-	require.NoError(t, err)
+const oldKeySalt = "AAECAwQFBgcICQoLDA0ODw=="
 
+func oldKeyDescriptor() *dotenv.EncryptionKeyVersion {
 	return &dotenv.EncryptionKeyVersion{
 		Version:            "1",
 		Managed:            "client",
-		KeyCheck:           proof,
-		KeyCheckSalt:       salt,
-		KeyCheckIterations: iterations,
+		KeyCheckSalt:       oldKeySalt,
+		KeyCheckIterations: 1000,
 	}
+}
+
+func sampleUnder(t *testing.T, key string) string {
+	t.Helper()
+	dataKey, err := dotenv.DeriveDataKey(key, oldKeySalt, 1000)
+	require.NoError(t, err)
+	cipher, err := dotenv.Encrypt("A=1", dataKey)
+	require.NoError(t, err)
+	return cipher
 }
 
 func TestResolveOldClientKey(t *testing.T) {
 	correct := "the-old-key"
-	hist := makeOldKeyDescriptor(t, correct)
+	hist := oldKeyDescriptor()
+	sample := sampleUnder(t, correct)
 
 	noPrompt := func() (string, error) { return "", fmt.Errorf("prompt should not be called") }
 
-	t.Run("accepts a matching literal candidate", func(t *testing.T) {
-		key, err := resolveOldClientKey("1", hist, []string{correct}, noPrompt)
+	t.Run("accepts a candidate that decrypts the sample", func(t *testing.T) {
+		key, err := resolveOldClientKey("1", hist, sample, []string{correct}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 	})
@@ -42,7 +48,13 @@ func TestResolveOldClientKey(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "old.key")
 		require.NoError(t, os.WriteFile(path, []byte(correct+"\n"), 0o600))
 
-		key, err := resolveOldClientKey("1", hist, []string{path}, noPrompt)
+		key, err := resolveOldClientKey("1", hist, sample, []string{path}, noPrompt)
+		require.NoError(t, err)
+		require.Equal(t, correct, key)
+	})
+
+	t.Run("tries every candidate before prompting", func(t *testing.T) {
+		key, err := resolveOldClientKey("1", hist, sample, []string{"wrong-key", correct}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 	})
@@ -54,7 +66,7 @@ func TestResolveOldClientKey(t *testing.T) {
 			return correct, nil
 		}
 
-		key, err := resolveOldClientKey("1", hist, []string{"wrong-key"}, prompt)
+		key, err := resolveOldClientKey("1", hist, sample, []string{"wrong-key"}, prompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 		require.Equal(t, 1, prompted)
@@ -63,15 +75,24 @@ func TestResolveOldClientKey(t *testing.T) {
 	t.Run("rejects after repeated wrong prompts", func(t *testing.T) {
 		prompt := func() (string, error) { return "still-wrong", nil }
 
-		_, err := resolveOldClientKey("1", hist, nil, prompt)
+		_, err := resolveOldClientKey("1", hist, sample, nil, prompt)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "could not resolve a valid key")
 	})
 
-	t.Run("accepts the first candidate when no proof is recorded", func(t *testing.T) {
-		bare := &dotenv.EncryptionKeyVersion{Version: "1", Managed: "client"}
+	t.Run("still checks a proof served by an older server", func(t *testing.T) {
+		withProof := oldKeyDescriptor()
+		withProof.KeyCheck, _ = dotenv.DeriveLegacyKeyProof(correct, oldKeySalt, 1000)
 
-		key, err := resolveOldClientKey("1", bare, []string{"anything"}, noPrompt)
+		_, err := resolveOldClientKey("1", withProof, "", []string{"wrong-key"}, func() (string, error) { return "still-wrong", nil })
+		require.Error(t, err)
+		key, err := resolveOldClientKey("1", withProof, "", []string{correct}, noPrompt)
+		require.NoError(t, err)
+		require.Equal(t, correct, key)
+	})
+
+	t.Run("accepts the first candidate when there is nothing to check against", func(t *testing.T) {
+		key, err := resolveOldClientKey("1", oldKeyDescriptor(), "", []string{"anything"}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, "anything", key)
 	})
