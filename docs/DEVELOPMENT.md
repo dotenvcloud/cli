@@ -16,7 +16,7 @@ This guide is for contributors who want to develop, test, and contribute to the 
 ## Architecture Overview
 
 The DotEnv CLI is built with:
-- **Go 1.21+** - Primary language
+- **Go 1.27.5** - Primary language
 - **Cobra** - Command-line framework
 - **Viper** - Configuration management
 - **Standard crypto** - Encryption (AES-256-GCM)
@@ -40,7 +40,7 @@ The DotEnv CLI is built with:
 
 ### Prerequisites
 
-1. **Go 1.21+**
+1. **Go 1.27.5**
    ```bash
    # Check version
    go version
@@ -50,14 +50,14 @@ The DotEnv CLI is built with:
    brew install go
    
    # Linux
-   wget https://go.dev/dl/go1.21.0.linux-amd64.tar.gz
-   sudo tar -C /usr/local -xzf go1.21.0.linux-amd64.tar.gz
+   wget https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+   sudo tar -C /usr/local -xzf go1.27.5.linux-amd64.tar.gz
    ```
 
 2. **Development Tools**
    ```bash
    # Install development dependencies
-   go install github.com/golangci/golangci-lint/cmd/golangci-lint@latest
+   go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
    go install github.com/goreleaser/goreleaser@latest
    go install github.com/git-chglog/git-chglog/cmd/git-chglog@latest
    ```
@@ -451,7 +451,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-go@v4
         with:
-          go-version: '1.21'
+          go-version: '1.27.5'
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v4
         with:
