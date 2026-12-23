@@ -39,13 +39,13 @@ func buildAPIClient(withOrg bool) (*dotenv.Client, error) {
 	// Environment / --api-key credentials take precedence and bypass the
 	// account store entirely (CI/CD).
 	if config.UsingEnvCredential(flagAPIKey) {
-		auth := config.ResolveAuth(flagAPIKey, env, nil)
-		factory := client.NewFactory(auth.APIURL)
+		resolved := config.ResolveAuth(flagAPIKey, env, nil)
+		factory := client.NewFactory(resolved.APIURL)
 		org := ""
 		if withOrg {
-			org = auth.Organization
+			org = resolved.Organization
 		}
-		return factory.NewClientFromAPIKey(auth.APIKey, auth.APIURL, org), nil
+		return factory.NewClientFromAPIKey(resolved.APIKey, resolved.APIURL, org), nil
 	}
 
 	// Otherwise use the current stored account.
@@ -53,8 +53,8 @@ func buildAPIClient(withOrg bool) (*dotenv.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	auth := config.ResolveAuth(flagAPIKey, env, account)
-	factory := client.NewFactory(auth.APIURL)
+	resolved := config.ResolveAuth(flagAPIKey, env, account)
+	factory := client.NewFactory(resolved.APIURL)
 
 	if withOrg {
 		if account.GetCurrentOrganizationULID() == "" {

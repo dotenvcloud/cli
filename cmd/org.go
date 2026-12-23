@@ -110,14 +110,14 @@ func runOrgList(cmd *cobra.Command, _ []string) error {
 	}
 
 	// Use client without org context since we're listing organizations
-	client, err := getAPIClientWithoutOrgContext()
+	apiClient, err := getAPIClientWithoutOrgContext()
 	if err != nil {
 		return err
 	}
 
 	ui.PrintInfof("Fetching organizations...")
 
-	orgs, resp, err := client.Organizations.List(cmd.Context(), nil)
+	orgs, resp, err := apiClient.Organizations.List(cmd.Context(), nil)
 	if resp != nil {
 		defer resp.Body.Close()
 	}

@@ -53,21 +53,21 @@ func IsValidULID(s string) bool {
 }
 
 // NormalizeULID converts a ULID to uppercase for consistent comparison
-func NormalizeULID(ulid string) string {
-	return strings.ToUpper(ulid)
+func NormalizeULID(id string) string {
+	return strings.ToUpper(id)
 }
 
 // ValidateULID validates a ULID and returns an error if invalid
-func ValidateULID(ulid string) error {
-	if ulid == "" {
+func ValidateULID(id string) error {
+	if id == "" {
 		return fmt.Errorf("ULID cannot be empty")
 	}
 
-	if len(ulid) != ULIDLength {
+	if len(id) != ULIDLength {
 		return fmt.Errorf("ULID must be exactly 26 characters long")
 	}
 
-	if !IsValidULID(ulid) {
+	if !IsValidULID(id) {
 		return fmt.Errorf("ULID contains invalid characters")
 	}
 
