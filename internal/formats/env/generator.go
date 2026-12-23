@@ -180,7 +180,7 @@ func writeHeader(w io.Writer, opts *formats.GenerateOptions) error {
 	if opts.Header == "" {
 		return nil
 	}
-	for _, line := range strings.Split(opts.Header, "\n") {
+	for line := range strings.SplitSeq(opts.Header, "\n") {
 		if _, err := fmt.Fprintf(w, "# %s%s", line, opts.LineEnding); err != nil {
 			return err
 		}

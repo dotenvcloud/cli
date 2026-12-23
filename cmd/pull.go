@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -326,9 +327,7 @@ func processSecretLevels(
 
 		if merge {
 			// Merge with existing secrets (later levels override earlier ones)
-			for k, v := range levelSecrets {
-				allSecrets[k] = v
-			}
+			maps.Copy(allSecrets, levelSecrets)
 		} else {
 			// Just use this level's secrets
 			allSecrets = levelSecrets

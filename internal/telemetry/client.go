@@ -18,11 +18,11 @@ const propertyCommand = "command"
 
 // Event represents a telemetry event
 type Event struct {
-	ID         string                 `json:"id"`
-	Name       string                 `json:"name"`
-	Properties map[string]interface{} `json:"properties"`
-	Context    Context                `json:"context"`
-	Timestamp  time.Time              `json:"timestamp"`
+	ID         string         `json:"id"`
+	Name       string         `json:"name"`
+	Properties map[string]any `json:"properties"`
+	Context    Context        `json:"context"`
+	Timestamp  time.Time      `json:"timestamp"`
 }
 
 // Context contains telemetry context information
@@ -64,7 +64,7 @@ func NewClient(sdkClient *dotenv.Client, analyticsID string) *Client {
 }
 
 // Track records a telemetry event
-func (c *Client) Track(name string, properties map[string]interface{}) error {
+func (c *Client) Track(name string, properties map[string]any) error {
 	c.mu.RLock()
 	enabled := c.enabled
 	c.mu.RUnlock()
@@ -248,7 +248,7 @@ func (c *Client) TrackError(command string, err error) {
 	// Sanitize error message to remove sensitive data
 	errMsg := fmt.Sprintf("%T", err)
 
-	if err := c.Track("cli.error", map[string]interface{}{
+	if err := c.Track("cli.error", map[string]any{
 		propertyCommand: command,
 		"error_type":    errMsg,
 		"os":            runtime.GOOS,
@@ -261,7 +261,7 @@ func (c *Client) TrackError(command string, err error) {
 
 // TrackCommand tracks a command execution
 func (c *Client) TrackCommand(command string, duration time.Duration, success bool) {
-	if err := c.Track("cli.command", map[string]interface{}{
+	if err := c.Track("cli.command", map[string]any{
 		propertyCommand: command,
 		"duration":      duration.Milliseconds(),
 		"success":       success,

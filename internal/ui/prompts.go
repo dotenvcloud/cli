@@ -136,7 +136,7 @@ func Editor(message, defaultValue string) (string, error) {
 }
 
 // Required is a validator that ensures input is not empty
-func Required(val interface{}) error {
+func Required(val any) error {
 	if str, ok := val.(string); !ok || str == "" {
 		return fmt.Errorf("this field is required")
 	}

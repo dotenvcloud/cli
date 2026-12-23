@@ -3,10 +3,11 @@ package mocks
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 
@@ -14,38 +15,51 @@ import (
 )
 
 const (
-	mockPathSegmentAPI        = "api"
-	httpMethodGET             = "GET"
-	resourceTypeOrganizations = "organizations"
-	fieldType                 = "type"
-	fieldID                   = "id"
-	fieldAttributes           = "attributes"
-	fieldULID                 = "ulid"
-	fieldName                 = "name"
-	fieldSlug                 = "slug"
-	fieldCreatedAt            = "created_at"
-	fieldUpdatedAt            = "updated_at"
-	fieldKey                  = "key"
-	defaultOrgID              = "org-1"
-	defaultULID               = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
-	defaultOrgSlug            = "test-org"
-	defaultProjectSlug        = "test-project"
+	apiPrefix         = "/api/v1/"
+	segmentOrgs       = "organizations"
+	segmentProjects   = "projects"
+	segmentSecrets    = "secrets"
+	segmentStore      = "store"
+	segmentKey        = "encryption-key"
+	levelProject      = "project"
+	levelTarget       = "target"
+	levelEnvironment  = "environment"
+	formatEnv         = "env"
+	fieldType         = "type"
+	fieldID           = "id"
+	fieldAttributes   = "attributes"
+	fieldKey          = "key"
+	fieldMessage      = "message"
+	fieldULID         = "ulid"
+	fieldName         = "name"
+	fieldSlug         = "slug"
+	invalidKeyMessage = "Invalid API key"
+	contentTypeJSON   = "application/json"
+	headerContentType = "Content-Type"
+	headerAuthorize   = "Authorization"
+	bearerPrefix      = "Bearer "
+	defaultOrgID      = "org-1"
+	defaultProjectID  = "proj-1"
 )
 
-// writeJSON encodes v as JSON to w; intended for test-only mock handlers.
-func writeJSON(w http.ResponseWriter, v interface{}) {
-	if err := json.NewEncoder(w).Encode(v); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-	}
-}
+// Default fixture values served by a new MockAPIServer.
+const (
+	DefaultOrgULID       = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+	DefaultOrgName       = "Test Organization"
+	DefaultOrgSlug       = "test-org"
+	DefaultProjectSlug   = "test-project"
+	DefaultProjectName   = "Test Project"
+	DefaultEncryptionKey = "YTY0NzgyYjU4ZjU3MjM4YWQ3MjM0ZjgzYjM0ZmEzNGQ="
+)
 
-// MockAPIServer simulates the DotEnv API
+// MockAPIServer simulates the DotEnv API endpoints the CLI calls.
 type MockAPIServer struct {
 	*httptest.Server
 	mu             sync.Mutex
+	apiKey         string
 	organizations  []dotenv.Organization
 	projects       map[string][]dotenv.Project
-	secrets        map[string]map[string]string
+	levels         map[string]dotenv.SecretLevel
 	encryptionKeys map[string]string
 	calls          []APICall
 }
@@ -58,18 +72,50 @@ type APICall struct {
 	Body    []byte
 }
 
-// NewMockAPIServer creates a new mock API server
+// NewMockAPIServer creates a mock server. Projects are keyed by the
+// organization identifier the client puts in the request path.
 func NewMockAPIServer() *MockAPIServer {
 	m := &MockAPIServer{
-		organizations:  makeDefaultOrganizations(),
-		projects:       makeDefaultProjects(),
-		secrets:        makeDefaultSecrets(),
-		encryptionKeys: makeDefaultEncryptionKeys(),
-		calls:          []APICall{},
+		organizations: []dotenv.Organization{{
+			ID: defaultOrgID, ULID: DefaultOrgULID, Name: DefaultOrgName, Slug: DefaultOrgSlug,
+			Status: "active", PlanName: "pro",
+		}},
+		projects: map[string][]dotenv.Project{
+			DefaultOrgULID: {{
+				ID: defaultProjectID, ULID: DefaultOrgULID, OrganizationID: defaultOrgID,
+				Name: DefaultProjectName, Slug: DefaultProjectSlug, HasSecrets: true, SecretCount: 3,
+			}},
+		},
+		levels:         map[string]dotenv.SecretLevel{},
+		encryptionKeys: map[string]string{DefaultProjectSlug: DefaultEncryptionKey},
 	}
+	m.levels[DefaultProjectSlug] = plaintextLevel(map[string]string{
+		"DATABASE_URL": "postgres://localhost/test",
+		"API_KEY":      "test-api-key",
+		"DEBUG":        "true",
+	})
 
 	m.Server = httptest.NewServer(http.HandlerFunc(m.handler))
 	return m
+}
+
+func plaintextLevel(secrets map[string]string) dotenv.SecretLevel {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(secrets)) {
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(secrets[k])
+		b.WriteByte('\n')
+	}
+	return dotenv.SecretLevel{Content: b.String(), Source: levelProject}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+	}
 }
 
 func (m *MockAPIServer) handler(w http.ResponseWriter, r *http.Request) {
@@ -78,9 +124,9 @@ func (m *MockAPIServer) handler(w http.ResponseWriter, r *http.Request) {
 
 	m.recordCall(r)
 
-	// Check authentication
-	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	auth := r.Header.Get(headerAuthorize)
+	if !strings.HasPrefix(auth, bearerPrefix) || (m.apiKey != "" && auth != bearerPrefix+m.apiKey) {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{fieldMessage: invalidKeyMessage})
 		return
 	}
 
@@ -105,288 +151,198 @@ func (m *MockAPIServer) recordCall(r *http.Request) {
 }
 
 func (m *MockAPIServer) route(w http.ResponseWriter, r *http.Request) {
-	switch {
-	case r.URL.Path == "/api/v1/organizations" && r.Method == httpMethodGET:
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, apiPrefix), "/")
+	if parts[0] == segmentOrgs && len(parts) == 1 && r.Method == http.MethodGet {
 		m.handleListOrganizations(w)
-	case strings.HasPrefix(r.URL.Path, "/api/v1/organizations/") && r.Method == httpMethodGET:
-		m.handleGetOrganization(w, r)
-	case strings.Contains(r.URL.Path, "/projects") && r.Method == httpMethodGET:
-		m.handleListProjects(w, r)
-	case strings.Contains(r.URL.Path, "/secrets") && r.Method == httpMethodGET:
-		m.handleGetSecrets(w, r)
-	case r.URL.Path == "/api/v1/secrets/retrieve" && r.Method == "POST":
-		m.handleRetrieveSecrets(w, r)
-	case strings.Contains(r.URL.Path, "/encryption-key") && r.Method == httpMethodGET:
-		m.handleGetEncryptionKey(w, r)
+		return
+	}
+	if r.Method == http.MethodPost && slices.Equal(parts[1:], []string{segmentSecrets, segmentStore}) {
+		m.handleStoreSecrets(w, r)
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.NotFound(w, r)
+		return
+	}
+	m.routeGet(w, r, parts[0], parts[1:])
+}
+
+func (m *MockAPIServer) routeGet(w http.ResponseWriter, r *http.Request, org string, rest []string) {
+	last := rest[len(rest)-1]
+	switch {
+	case slices.Equal(rest, []string{segmentProjects}):
+		m.handleListProjects(w, r, org)
+	case len(rest) == 1:
+		m.handleGetProject(w, r, org, rest[0])
+	case len(rest) == 2 && last == segmentKey:
+		m.handleGetEncryptionKey(w, r, rest[0])
+	case len(rest) <= 4 && last == segmentSecrets:
+		m.handleGetSecrets(w, rest[:len(rest)-1])
 	default:
 		http.NotFound(w, r)
 	}
 }
 
 func (m *MockAPIServer) handleListOrganizations(w http.ResponseWriter) {
-	data := make([]interface{}, 0, len(m.organizations))
+	data := make([]any, 0, len(m.organizations))
 	for i := range m.organizations {
 		org := &m.organizations[i]
-		data = append(data, map[string]interface{}{
-			fieldType: resourceTypeOrganizations,
+		data = append(data, map[string]any{
+			fieldType: segmentOrgs,
 			fieldID:   org.ID,
-			fieldAttributes: map[string]interface{}{
-				fieldULID:      org.ULID,
-				fieldName:      org.Name,
-				fieldSlug:      org.Slug,
-				"status":       org.Status,
-				"plan_name":    org.PlanName,
-				fieldCreatedAt: org.CreatedAt,
-				fieldUpdatedAt: org.UpdatedAt,
+			fieldAttributes: map[string]any{
+				fieldULID:   org.ULID,
+				fieldName:   org.Name,
+				fieldSlug:   org.Slug,
+				"status":    org.Status,
+				"plan_name": org.PlanName,
 			},
 		})
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, dotenv.JSONAPIResponse{Data: data})
+	writeJSON(w, http.StatusOK, dotenv.JSONAPIResponse{Data: data})
 }
 
-func (m *MockAPIServer) handleGetOrganization(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(r.URL.Path, "/")
-	slug := parts[len(parts)-1]
+func projectResource(p *dotenv.Project) map[string]any {
+	return map[string]any{
+		fieldType: segmentProjects,
+		fieldID:   p.ID,
+		fieldAttributes: map[string]any{
+			fieldULID:         p.ULID,
+			"organization_id": p.OrganizationID,
+			fieldName:         p.Name,
+			fieldSlug:         p.Slug,
+			"description":     p.Description,
+			"has_secrets":     p.HasSecrets,
+			"secret_count":    p.SecretCount,
+		},
+	}
+}
 
-	for i := range m.organizations {
-		org := &m.organizations[i]
-		if org.Slug == slug {
-			w.Header().Set("Content-Type", "application/json")
-			writeJSON(w, org)
+func (m *MockAPIServer) handleListProjects(w http.ResponseWriter, r *http.Request, org string) {
+	projects, ok := m.projects[org]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	data := make([]any, 0, len(projects))
+	for i := range projects {
+		data = append(data, projectResource(&projects[i]))
+	}
+	writeJSON(w, http.StatusOK, dotenv.JSONAPIResponse{Data: data})
+}
+
+func (m *MockAPIServer) handleGetProject(w http.ResponseWriter, r *http.Request, org, slug string) {
+	for i := range m.projects[org] {
+		if p := &m.projects[org][i]; p.Slug == slug {
+			writeJSON(w, http.StatusOK, dotenv.JSONAPIResponse{Data: projectResource(p)})
 			return
 		}
 	}
-
 	http.NotFound(w, r)
 }
 
-func (m *MockAPIServer) handleListProjects(w http.ResponseWriter, r *http.Request) {
-	// Extract organization from path
-	parts := strings.Split(r.URL.Path, "/")
-	var orgSlug string
-	for i, p := range parts {
-		if p == resourceTypeOrganizations && i+1 < len(parts) {
-			orgSlug = parts[i+1]
-			break
+func (m *MockAPIServer) handleGetSecrets(w http.ResponseWriter, path []string) {
+	var resp dotenv.SecretsHierarchyResponse
+	resp.Data.Type = segmentSecrets
+	resp.Data.Attributes.Format = formatEnv
+	resp.Data.Attributes.Levels = map[string]dotenv.SecretLevel{}
+	for i, name := range []string{levelProject, levelTarget, levelEnvironment}[:len(path)] {
+		if level, ok := m.levels[strings.Join(path[:i+1], "/")]; ok {
+			resp.Data.Attributes.Levels[name] = level
+			resp.Data.Attributes.Encrypted = resp.Data.Attributes.Encrypted || level.Encrypted
 		}
 	}
-
-	projects, ok := m.projects[orgSlug]
-	if !ok {
-		http.NotFound(w, r)
-		return
+	resp.Meta.Hierarchy.Project = path[0]
+	if len(path) > 1 {
+		resp.Meta.Hierarchy.Target = &path[1]
 	}
-
-	data := make([]interface{}, 0, len(projects))
-	for i := range projects {
-		proj := &projects[i]
-		data = append(data, map[string]interface{}{
-			fieldType: "projects",
-			fieldID:   proj.ID,
-			fieldAttributes: map[string]interface{}{
-				fieldULID:           proj.ULID,
-				"organization_id":   proj.OrganizationID,
-				fieldName:           proj.Name,
-				fieldSlug:           proj.Slug,
-				"description":       proj.Description,
-				"has_secrets":       proj.HasSecrets,
-				"secret_count":      proj.SecretCount,
-				"environment_count": proj.EnvironmentCount,
-				"target_count":      proj.TargetCount,
-				fieldCreatedAt:      proj.CreatedAt,
-				fieldUpdatedAt:      proj.UpdatedAt,
-			},
-		})
+	if len(path) > 2 {
+		resp.Meta.Hierarchy.Environment = &path[2]
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, dotenv.JSONAPIResponse{Data: data})
+	writeJSON(w, http.StatusOK, resp)
 }
 
-func (m *MockAPIServer) handleGetSecrets(w http.ResponseWriter, r *http.Request) {
-	// Extract project from path
-	parts := strings.Split(r.URL.Path, "/")
-	projectSlug := ""
-
-	for i, p := range parts {
-		if p == mockPathSegmentAPI && i+2 < len(parts) {
-			projectSlug = parts[i+2]
-			break
-		}
-	}
-
-	secrets, ok := m.secrets[projectSlug]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	data := make([]interface{}, 0, len(secrets))
-	for k, v := range secrets {
-		data = append(data, map[string]interface{}{
-			fieldType: "secrets",
-			fieldID:   fmt.Sprintf("secret-%s", k),
-			fieldAttributes: map[string]interface{}{
-				fieldKey: k,
-				"value":  v,
-			},
-		})
-	}
-	resp := dotenv.JSONAPIResponse{Data: data}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, resp)
-}
-
-func (m *MockAPIServer) handleRetrieveSecrets(w http.ResponseWriter, r *http.Request) {
-	var req dotenv.RetrieveParams
+func (m *MockAPIServer) handleStoreSecrets(w http.ResponseWriter, r *http.Request) {
+	var req dotenv.StoreSecretsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Bad Request", http.StatusBadRequest)
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldMessage: err.Error()})
 		return
 	}
-
-	secrets, ok := m.secrets[req.Project]
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, secrets)
-}
-
-func (m *MockAPIServer) handleGetEncryptionKey(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(r.URL.Path, "/")
-	projectSlug := ""
-
-	for i, p := range parts {
-		if p == mockPathSegmentAPI && i+2 < len(parts) {
-			projectSlug = parts[i+2]
-			break
+	segments := []string{req.Project}
+	for _, seg := range []string{req.Target, req.Environment} {
+		if seg != "" {
+			segments = append(segments, seg)
 		}
 	}
+	path := strings.Join(segments, "/")
+	m.levels[path] = dotenv.SecretLevel{Encrypted: true, Content: req.Content, Source: path}
+	writeJSON(w, http.StatusOK, map[string]string{fieldMessage: "Secrets stored"})
+}
 
-	key, ok := m.encryptionKeys[projectSlug]
+func (m *MockAPIServer) handleGetEncryptionKey(w http.ResponseWriter, r *http.Request, project string) {
+	key, ok := m.encryptionKeys[project]
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 
-	// Mirror the real API: a content-wrapped "managed" descriptor that the SDK
-	// parses. These mock keys are server-managed (the raw key is returned).
-	content, _ := json.Marshal(map[string]interface{}{
-		fieldKey: map[string]interface{}{
+	content, _ := json.Marshal(map[string]any{
+		fieldKey: map[string]any{
 			"managed": "server",
 			fieldKey:  key,
 			"version": 1,
 		},
 	})
-
-	resp := dotenv.JSONAPIResponse{
-		Data: map[string]interface{}{
+	writeJSON(w, http.StatusOK, dotenv.JSONAPIResponse{
+		Data: map[string]any{
 			fieldType: "encryption_keys",
 			fieldID:   "key-123",
-			fieldAttributes: map[string]interface{}{
+			fieldAttributes: map[string]any{
 				"content": string(content),
 				"format":  "json",
 			},
 		},
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	writeJSON(w, resp)
+	})
 }
 
-// Helper methods to set up test data
+// RequireAPIKey makes the server reject any bearer token other than key with 401.
+func (m *MockAPIServer) RequireAPIKey(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.apiKey = key
+}
+
+// SetOrganizations replaces the organizations served by the list endpoint.
 func (m *MockAPIServer) SetOrganizations(orgs []dotenv.Organization) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.organizations = orgs
 }
 
-func (m *MockAPIServer) SetProjects(orgSlug string, projects []dotenv.Project) {
+// SetProjects sets the projects listed for an organization identifier.
+func (m *MockAPIServer) SetProjects(org string, projects []dotenv.Project) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.projects == nil {
-		m.projects = make(map[string][]dotenv.Project)
-	}
-	m.projects[orgSlug] = projects
+	m.projects[org] = projects
 }
 
+// SetSecrets sets plaintext project-level secrets for a project.
 func (m *MockAPIServer) SetSecrets(projectSlug string, secrets map[string]string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.secrets == nil {
-		m.secrets = make(map[string]map[string]string)
-	}
-	m.secrets[projectSlug] = secrets
+	m.levels[projectSlug] = plaintextLevel(secrets)
 }
 
+// GetCalls returns a copy of the recorded calls.
 func (m *MockAPIServer) GetCalls() []APICall {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return append([]APICall{}, m.calls...)
 }
 
+// Reset clears the recorded calls.
 func (m *MockAPIServer) Reset() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.calls = []APICall{}
-}
-
-// Default test data
-func makeDefaultOrganizations() []dotenv.Organization {
-	return []dotenv.Organization{
-		{
-			ID:       defaultOrgID,
-			ULID:     defaultULID,
-			Name:     "Test Organization",
-			Slug:     defaultOrgSlug,
-			Status:   "active",
-			PlanName: "pro",
-		},
-	}
-}
-
-func makeDefaultProjects() map[string][]dotenv.Project {
-	return map[string][]dotenv.Project{
-		defaultOrgSlug: {
-			{
-				ID:               "proj-1",
-				ULID:             defaultULID,
-				OrganizationID:   defaultOrgID,
-				Name:             "Test Project",
-				Slug:             defaultProjectSlug,
-				HasSecrets:       true,
-				SecretCount:      3,
-				EnvironmentCount: 2,
-				TargetCount:      1,
-			},
-		},
-	}
-}
-
-func makeDefaultSecrets() map[string]map[string]string {
-	return map[string]map[string]string{
-		defaultProjectSlug: {
-			"DATABASE_URL": "postgres://localhost/test",
-			"API_KEY":      "test-api-key",
-			"DEBUG":        "true",
-		},
-	}
-}
-
-func makeDefaultEncryptionKeys() map[string]string {
-	return map[string]string{
-		defaultProjectSlug: "YTY0NzgyYjU4ZjU3MjM4YWQ3MjM0ZjgzYjM0ZmEzNGQ=", // Base64 32-byte key
-	}
-}
-
-// SimulateError configures the server to return an error for specific requests.
-// Currently a no-op placeholder; arguments are reserved for the future implementation.
-func (m *MockAPIServer) SimulateError(_ string, _ int, _ string) {
-	// This would require modifying the handler to check for error configurations
-	// For now, we'll keep it simple with the default behavior
 }

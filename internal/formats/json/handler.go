@@ -35,7 +35,7 @@ func (h *Handler) Extensions() []string {
 
 // Parse parses JSON content
 func (h *Handler) Parse(r io.Reader) (map[string]string, error) {
-	var raw map[string]interface{}
+	var raw map[string]any
 	decoder := json.NewDecoder(r)
 
 	if err := decoder.Decode(&raw); err != nil {
@@ -71,7 +71,7 @@ func (h *Handler) ParseFile(filename string) (map[string]string, error) {
 }
 
 // convertToString converts various JSON types to string
-func (h *Handler) convertToString(value interface{}) (string, error) {
+func (h *Handler) convertToString(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
 		return v, nil
@@ -109,7 +109,7 @@ func (h *Handler) Generate(w io.Writer, data map[string]string) error {
 	}
 
 	// Preserve order using ordered map
-	ordered := make(map[string]interface{}, len(data))
+	ordered := make(map[string]any, len(data))
 	for k, v := range data {
 		ordered[k] = v
 	}
@@ -139,7 +139,7 @@ func (h *Handler) GenerateFile(filename string, data map[string]string) error {
 
 // Validate validates JSON content
 func (h *Handler) Validate(content []byte) error {
-	var v interface{}
+	var v any
 	return json.Unmarshal(content, &v)
 }
 

@@ -15,6 +15,7 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/cmd"
+	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/test/helpers"
 )
 
@@ -27,6 +28,7 @@ const (
 	flagDecrypt            = "--decrypt"
 	pullCommand            = "pull"
 	testContextName        = "test"
+	testOrgSlug            = "test-org"
 	fieldEncrypted         = "encrypted"
 	fieldFormat            = "format"
 	fieldContent           = "content"
@@ -91,7 +93,7 @@ func TestPullCommand_Encryption(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == testEncKeyPath {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]interface{}{
+			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]any{
 				fieldKey:     keyStr,
 				fieldVersion: 1,
 			}))
@@ -139,7 +141,7 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 		// client-managed project it returns proof params, never a key. The literal
 		// --client-key value is what actually decrypts.
 		if r.URL.Path == testEncKeyPath {
-			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]interface{}{
+			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]any{
 				"managed":              "client",
 				fieldVersion:           1,
 				"key_check_salt":       testKeyCheckSalt,
@@ -170,34 +172,24 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 
 func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
 	t.Helper()
-	tc.WriteConfig(t, map[string]interface{}{
-		fieldVersion:      "1.0",
-		"current_context": testContextName,
-		"contexts": map[string]interface{}{
-			testContextName: map[string]interface{}{
-				"api_url":      apiURL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	})
+	tc.LoginWithAPIKey(t, testContextName, apiURL, tc.APIKey, &config.OrgInfo{ULID: testOrgSlug, Name: testOrgSlug})
 }
 
-func jsonAPIDocument(resourceType string, attributes map[string]interface{}) map[string]interface{} {
-	return map[string]interface{}{
-		"data": map[string]interface{}{
+func jsonAPIDocument(resourceType string, attributes map[string]any) map[string]any {
+	return map[string]any{
+		"data": map[string]any{
 			"type":       resourceType,
 			"attributes": attributes,
 		},
 	}
 }
 
-func secretsDocument(encrypted bool, content string) map[string]interface{} {
-	return jsonAPIDocument("secrets", map[string]interface{}{
+func secretsDocument(encrypted bool, content string) map[string]any {
+	return jsonAPIDocument("secrets", map[string]any{
 		fieldEncrypted: encrypted,
 		fieldFormat:    "env",
-		"levels": map[string]interface{}{
-			"project": map[string]interface{}{
+		"levels": map[string]any{
+			"project": map[string]any{
 				fieldEncrypted: encrypted,
 				fieldContent:   content,
 				"source":       testProjectSlug,
@@ -206,9 +198,9 @@ func secretsDocument(encrypted bool, content string) map[string]interface{} {
 	})
 }
 
-func encryptionKeyDocument(key map[string]interface{}) map[string]interface{} {
-	content, _ := json.Marshal(map[string]interface{}{fieldKey: key})
-	return jsonAPIDocument("encryption_keys", map[string]interface{}{
+func encryptionKeyDocument(key map[string]any) map[string]any {
+	content, _ := json.Marshal(map[string]any{fieldKey: key})
+	return jsonAPIDocument("encryption_keys", map[string]any{
 		fieldContent: string(content),
 		fieldFormat:  "json",
 	})

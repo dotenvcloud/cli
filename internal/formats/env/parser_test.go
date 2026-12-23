@@ -259,8 +259,7 @@ func BenchmarkParser_Parse(b *testing.B) {
 	content := generateLargeEnvFile(1000)
 	p := NewParser(nil)
 
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		_, err := p.ParseString(content)
 		if err != nil {
 			b.Fatal(err)
@@ -270,7 +269,7 @@ func BenchmarkParser_Parse(b *testing.B) {
 
 func generateLargeEnvFile(entries int) string {
 	var sb strings.Builder
-	for i := 0; i < entries; i++ {
+	for i := range entries {
 		fmt.Fprintf(&sb, "KEY_%d=value_%d\n", i, i)
 	}
 	return sb.String()

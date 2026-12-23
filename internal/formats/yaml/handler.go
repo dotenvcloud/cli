@@ -36,7 +36,7 @@ func (h *Handler) Extensions() []string {
 
 // Parse parses YAML content
 func (h *Handler) Parse(r io.Reader) (map[string]string, error) {
-	var raw map[string]interface{}
+	var raw map[string]any
 	decoder := yaml.NewDecoder(r)
 
 	if err := decoder.Decode(&raw); err != nil {
@@ -72,7 +72,7 @@ func (h *Handler) ParseFile(filename string) (map[string]string, error) {
 }
 
 // convertToString converts various YAML types to string
-func (h *Handler) convertToString(value interface{}) (string, error) {
+func (h *Handler) convertToString(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
 		return v, nil
@@ -101,7 +101,7 @@ func (h *Handler) Generate(w io.Writer, data map[string]string) error {
 	defer encoder.Close()
 
 	// Convert to proper types
-	yamlData := make(map[string]interface{})
+	yamlData := make(map[string]any)
 	for k, v := range data {
 		yamlData[k] = h.convertValue(v)
 	}
@@ -130,7 +130,7 @@ func (h *Handler) GenerateFile(filename string, data map[string]string) error {
 }
 
 // convertValue converts string values to appropriate YAML types
-func (h *Handler) convertValue(value string) interface{} {
+func (h *Handler) convertValue(value string) any {
 	// Preserve multiline strings
 	if strings.Contains(value, "\n") {
 		return value
@@ -169,7 +169,7 @@ func (h *Handler) convertValue(value string) interface{} {
 
 // Validate validates YAML content
 func (h *Handler) Validate(content []byte) error {
-	var v interface{}
+	var v any
 	return yaml.Unmarshal(content, &v)
 }
 

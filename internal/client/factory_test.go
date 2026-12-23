@@ -55,7 +55,7 @@ func TestNewClient(t *testing.T) {
 	tests := []struct {
 		name     string
 		opts     Options
-		validate func(t *testing.T, client interface{})
+		validate func(t *testing.T, client any)
 	}{
 		{
 			name: "with API key",
@@ -63,7 +63,7 @@ func TestNewClient(t *testing.T) {
 				BaseURL: testBaseURL,
 				APIKey:  testAPIKey,
 			},
-			validate: func(t *testing.T, client interface{}) {
+			validate: func(t *testing.T, client any) {
 				assert.NotNil(t, client)
 			},
 		},
@@ -73,7 +73,7 @@ func TestNewClient(t *testing.T) {
 				BaseURL:     testBaseURL,
 				BearerToken: "test-bearer-token",
 			},
-			validate: func(t *testing.T, client interface{}) {
+			validate: func(t *testing.T, client any) {
 				assert.NotNil(t, client)
 			},
 		},
@@ -84,7 +84,7 @@ func TestNewClient(t *testing.T) {
 				APIKey:       testAPIKey,
 				Organization: testOrgULID,
 			},
-			validate: func(t *testing.T, client interface{}) {
+			validate: func(t *testing.T, client any) {
 				assert.NotNil(t, client)
 			},
 		},
@@ -95,7 +95,7 @@ func TestNewClient(t *testing.T) {
 				APIKey:             testAPIKey,
 				InsecureSkipVerify: true,
 			},
-			validate: func(t *testing.T, client interface{}) {
+			validate: func(t *testing.T, client any) {
 				assert.NotNil(t, client)
 			},
 		},

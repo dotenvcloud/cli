@@ -201,7 +201,7 @@ func projectCompletion(_ *cobra.Command, _ []string, toComplete string) ([]strin
 	if toComplete != "" {
 		filtered := make([]string, 0)
 		for _, p := range projects {
-			slug := strings.Split(p, "\t")[0]
+			slug, _, _ := strings.Cut(p, "\t")
 			if strings.HasPrefix(slug, toComplete) {
 				filtered = append(filtered, p)
 			}

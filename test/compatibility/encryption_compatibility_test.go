@@ -1,5 +1,4 @@
 //go:build compatibility
-// +build compatibility
 
 package compatibility_test
 
@@ -111,46 +110,14 @@ if ($decrypted === false) {
 }
 `, base64.StdEncoding.EncodeToString(key), ciphertext)
 
-		cmd := exec.Command("php", "-r", phpScript)
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, "PHP error: %s", string(output))
+		output := runInterpreter(t, "php", "-r", phpScript)
 
-		assert.Equal(t, plaintext, string(output))
+		assert.Equal(t, plaintext, output)
 	})
 
 	// PHP encrypt -> Go decrypt
 	t.Run("php_encrypt_go_decrypt", func(t *testing.T) {
-		key, err := dotenv.GenerateKey()
-		require.NoError(t, err)
-
-		plaintext := "Test message from PHP"
-
-		phpScript := fmt.Sprintf(`
-$key = base64_decode('%s');
-$plaintext = '%s';
-$iv = random_bytes(12);
-
-$ciphertext = openssl_encrypt(
-    $plaintext,
-    'aes-256-gcm',
-    $key,
-    OPENSSL_RAW_DATA,
-    $iv,
-    $tag
-);
-
-$result = base64_encode($iv . $ciphertext . $tag);
-echo $result;
-`, base64.StdEncoding.EncodeToString(key), plaintext)
-
-		cmd := exec.Command("php", "-r", phpScript)
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, "PHP error: %s", string(output))
-
-		encrypted := strings.TrimSpace(string(output))
-		decrypted, err := dotenv.Decrypt(encrypted, key)
-		require.NoError(t, err)
-		assert.Equal(t, plaintext, decrypted)
+		assertForeignEncryptGoDecrypt(t, "php", "-r", phpEncryptScript, "Test message from PHP")
 	})
 }
 
@@ -190,45 +157,14 @@ try {
 }
 `, base64.StdEncoding.EncodeToString(key), ciphertext)
 
-		cmd := exec.Command("node", "-e", nodeScript)
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, "Node error: %s", string(output))
+		output := runInterpreter(t, "node", "-e", nodeScript)
 
-		assert.Equal(t, plaintext, strings.TrimSpace(string(output)))
+		assert.Equal(t, plaintext, strings.TrimSpace(output))
 	})
 
 	// Node encrypt -> Go decrypt
 	t.Run("node_encrypt_go_decrypt", func(t *testing.T) {
-		key, err := dotenv.GenerateKey()
-		require.NoError(t, err)
-
-		plaintext := "Test message from Node.js"
-
-		nodeScript := fmt.Sprintf(`
-const crypto = require('crypto');
-
-const key = Buffer.from('%s', 'base64');
-const plaintext = '%s';
-const iv = crypto.randomBytes(12);
-
-const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-let encrypted = cipher.update(plaintext, 'utf8');
-encrypted = Buffer.concat([encrypted, cipher.final()]);
-
-const tag = cipher.getAuthTag();
-
-const result = Buffer.concat([iv, encrypted, tag]);
-console.log(result.toString('base64'));
-`, base64.StdEncoding.EncodeToString(key), plaintext)
-
-		cmd := exec.Command("node", "-e", nodeScript)
-		output, err := cmd.CombinedOutput()
-		require.NoError(t, err, "Node error: %s", string(output))
-
-		encrypted := strings.TrimSpace(string(output))
-		decrypted, err := dotenv.Decrypt(encrypted, key)
-		require.NoError(t, err)
-		assert.Equal(t, plaintext, decrypted)
+		assertForeignEncryptGoDecrypt(t, "node", "-e", nodeEncryptScript, "Test message from Node.js")
 	})
 }
 
@@ -272,8 +208,7 @@ func BenchmarkEncryption_Compatibility(b *testing.B) {
 	plaintext := strings.Repeat("a", 1024) // 1KB
 
 	b.Run("encrypt", func(b *testing.B) {
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			if _, err := dotenv.Encrypt(plaintext, key); err != nil {
 				b.Fatal(err)
 			}
@@ -282,11 +217,63 @@ func BenchmarkEncryption_Compatibility(b *testing.B) {
 
 	b.Run("decrypt", func(b *testing.B) {
 		ciphertext, _ := dotenv.Encrypt(plaintext, key)
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
+		for b.Loop() {
 			if _, err := dotenv.Decrypt(ciphertext, key); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
+}
+
+const phpEncryptScript = `
+$key = base64_decode('%s');
+$plaintext = '%s';
+$iv = random_bytes(12);
+
+$ciphertext = openssl_encrypt(
+    $plaintext,
+    'aes-256-gcm',
+    $key,
+    OPENSSL_RAW_DATA,
+    $iv,
+    $tag
+);
+
+$result = base64_encode($iv . $ciphertext . $tag);
+echo $result;
+`
+
+const nodeEncryptScript = `
+const crypto = require('crypto');
+
+const key = Buffer.from('%s', 'base64');
+const plaintext = '%s';
+const iv = crypto.randomBytes(12);
+
+const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+let encrypted = cipher.update(plaintext, 'utf8');
+encrypted = Buffer.concat([encrypted, cipher.final()]);
+
+const tag = cipher.getAuthTag();
+
+const result = Buffer.concat([iv, encrypted, tag]);
+console.log(result.toString('base64'));
+`
+
+func runInterpreter(t *testing.T, bin, flag, script string) string {
+	t.Helper()
+	output, err := exec.CommandContext(t.Context(), bin, flag, script).CombinedOutput()
+	require.NoError(t, err, "%s error: %s", bin, string(output))
+	return string(output)
+}
+
+func assertForeignEncryptGoDecrypt(t *testing.T, bin, flag, scriptFormat, plaintext string) {
+	t.Helper()
+	key, err := dotenv.GenerateKey()
+	require.NoError(t, err)
+
+	output := runInterpreter(t, bin, flag, fmt.Sprintf(scriptFormat, base64.StdEncoding.EncodeToString(key), plaintext))
+	decrypted, err := dotenv.Decrypt(strings.TrimSpace(output), key)
+	require.NoError(t, err)
+	assert.Equal(t, plaintext, decrypted)
 }

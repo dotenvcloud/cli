@@ -18,33 +18,33 @@ var Stdout io.Writer = os.Stdout
 var Stderr io.Writer = os.Stderr
 
 // PrintSuccessf prints a success message
-func PrintSuccessf(format string, args ...interface{}) {
+func PrintSuccessf(format string, args ...any) {
 	if !viper.GetBool("quiet") {
 		fmt.Fprintf(Stdout, "%s %s\n", Success("✓"), fmt.Sprintf(format, args...))
 	}
 }
 
 // PrintErrorf prints an error message
-func PrintErrorf(format string, args ...interface{}) {
+func PrintErrorf(format string, args ...any) {
 	fmt.Fprintf(Stderr, "%s %s\n", Error("✗"), fmt.Sprintf(format, args...))
 }
 
 // PrintWarningf prints a warning message
-func PrintWarningf(format string, args ...interface{}) {
+func PrintWarningf(format string, args ...any) {
 	if !viper.GetBool("quiet") {
 		fmt.Fprintf(Stdout, "%s %s\n", Warning("!"), fmt.Sprintf(format, args...))
 	}
 }
 
 // PrintInfof prints an info message
-func PrintInfof(format string, args ...interface{}) {
+func PrintInfof(format string, args ...any) {
 	if !viper.GetBool("quiet") {
 		fmt.Fprintf(Stdout, "%s %s\n", Info("ℹ"), fmt.Sprintf(format, args...))
 	}
 }
 
 // PrintDebugf prints a debug message
-func PrintDebugf(format string, args ...interface{}) {
+func PrintDebugf(format string, args ...any) {
 	if viper.GetBool("debug") {
 		fmt.Fprintf(Stdout, "%s %s\n", "[DEBUG]", fmt.Sprintf(format, args...))
 	}

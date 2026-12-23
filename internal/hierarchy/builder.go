@@ -27,7 +27,7 @@ type Node struct {
 	Slug     string
 	Path     string
 	Children []*Node
-	Metadata interface{} // Can hold *dotenv.Project, *dotenv.Target, or *dotenv.Environment
+	Metadata any // Can hold *dotenv.Project, *dotenv.Target, or *dotenv.Environment
 }
 
 // Builder builds resource hierarchies from the DotEnv API
@@ -335,7 +335,7 @@ func (b *Builder) ClearCache() {
 
 func parsePath(path string) []string {
 	var parts []string
-	for _, part := range strings.Split(path, "/") {
+	for part := range strings.SplitSeq(path, "/") {
 		if part != "" {
 			parts = append(parts, part)
 		}
