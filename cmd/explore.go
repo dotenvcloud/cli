@@ -136,7 +136,7 @@ func handleExplorerAction(
 ) (bool, error) {
 	switch action {
 	case interactive.ActionCopy:
-		handleExploreCopy(selectedPath)
+		handleExploreCopy(ctx, selectedPath)
 		return false, nil
 	case interactive.ActionPull:
 		return handleExplorePull(cmd, selectedPath, false)
@@ -161,8 +161,8 @@ func handleExplorerAction(
 	}
 }
 
-func handleExploreCopy(selectedPath string) {
-	if err := copyToClipboard(selectedPath); err != nil {
+func handleExploreCopy(ctx context.Context, selectedPath string) {
+	if err := copyToClipboard(ctx, selectedPath); err != nil {
 		ui.PrintWarningf("Failed to copy to clipboard: %v", err)
 		ui.PrintInfof("Path: %s", selectedPath)
 		return
@@ -217,25 +217,25 @@ func handleExplorePush(cmd *cobra.Command, selectedPath string) (bool, error) {
 }
 
 // copyToClipboard copies text to the system clipboard
-func copyToClipboard(text string) error {
+func copyToClipboard(ctx context.Context, text string) error {
 	var cmd *exec.Cmd
 
 	switch runtime.GOOS {
 	case "darwin":
-		cmd = exec.Command("pbcopy")
+		cmd = exec.CommandContext(ctx, "pbcopy")
 	case "linux":
 		// Try different clipboard commands
 		if _, err := exec.LookPath("xclip"); err == nil {
-			cmd = exec.Command("xclip", "-selection", "clipboard")
+			cmd = exec.CommandContext(ctx, "xclip", "-selection", "clipboard")
 		} else if _, err := exec.LookPath("xsel"); err == nil {
-			cmd = exec.Command("xsel", "--clipboard", "--input")
+			cmd = exec.CommandContext(ctx, "xsel", "--clipboard", "--input")
 		} else if _, err := exec.LookPath("wl-copy"); err == nil {
-			cmd = exec.Command("wl-copy")
+			cmd = exec.CommandContext(ctx, "wl-copy")
 		} else {
 			return fmt.Errorf("no clipboard command found (install xclip, xsel, or wl-clipboard)")
 		}
 	case platformWindows:
-		cmd = exec.Command("cmd", "/c", "clip")
+		cmd = exec.CommandContext(ctx, "cmd", "/c", "clip")
 	default:
 		return fmt.Errorf("unsupported platform: %s", runtime.GOOS)
 	}
