@@ -186,7 +186,10 @@ func AssertFileContains(t *testing.T, path, content string) {
 func CreateTestEnvFile(t *testing.T, path string, vars map[string]string) {
 	var content strings.Builder
 	for k, v := range vars {
-		content.WriteString(k + "=" + v + "\n")
+		content.WriteString(k)
+		content.WriteByte('=')
+		content.WriteString(v)
+		content.WriteByte('\n')
 	}
 	WriteFixture(t, path, content.String())
 }

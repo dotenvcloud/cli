@@ -102,7 +102,10 @@ func NewMockAPIServer() *MockAPIServer {
 func plaintextLevel(secrets map[string]string) dotenv.SecretLevel {
 	var b strings.Builder
 	for _, k := range slices.Sorted(maps.Keys(secrets)) {
-		b.WriteString(k + "=" + secrets[k] + "\n")
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(secrets[k])
+		b.WriteByte('\n')
 	}
 	return dotenv.SecretLevel{Content: b.String(), Source: levelProject}
 }
