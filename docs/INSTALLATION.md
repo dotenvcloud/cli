@@ -209,7 +209,7 @@ For full `docker run` recipes and container-native CI usage, see
 ## Installation from Source
 
 ### Prerequisites
-- Go 1.21 or higher
+- Go 1.26 or higher
 - Git
 
 ### Steps
@@ -248,7 +248,7 @@ dotenv version
 
 Expected output:
 ```
-DotEnv CLI v1.0.0 (commit: abc123, built: 2024-01-01, go: 1.21)
+DotEnv CLI v1.0.0 (commit: abc123, built: 2024-01-01, go: 1.27.5)
 ```
 
 Check installation location:
