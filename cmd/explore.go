@@ -296,7 +296,7 @@ func showProjectDetails(ctx context.Context, client *dotenv.Client, projectSlug 
 	if err != nil {
 		return err
 	}
-	ui.PrintKeyValue("Type", "Project")
+	ui.PrintKeyValue("Type", levelLabelProject)
 	ui.PrintKeyValue("Name", project.Name)
 	ui.PrintKeyValue("Slug", project.Slug)
 	if project.Description != "" {
@@ -318,7 +318,7 @@ func showTargetDetails(ctx context.Context, client *dotenv.Client, projectSlug, 
 	if err != nil {
 		return err
 	}
-	ui.PrintKeyValue("Type", "Target")
+	ui.PrintKeyValue("Type", levelLabelTarget)
 	ui.PrintKeyValue("Name", target.Name)
 	ui.PrintKeyValue("Slug", target.Slug)
 	if target.Description != "" {
@@ -349,7 +349,7 @@ func showEnvironmentDetails(ctx context.Context, client *dotenv.Client, projectS
 	if err != nil {
 		return err
 	}
-	ui.PrintKeyValue("Type", "Environment")
+	ui.PrintKeyValue("Type", levelLabelEnvironment)
 	ui.PrintKeyValue("Name", env.Name)
 	ui.PrintKeyValue("Slug", env.Slug)
 	if env.Description != "" {

@@ -6,6 +6,15 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+const (
+	testProjectSlug       = "test-project"
+	unsupportedTestFormat = "xml"
+	sampleDatabaseURLVar  = "DATABASE_URL"
+	sampleAPIVar          = "API_KEY"
+	sampleDatabaseURL     = "postgres://localhost/test"
+	sampleAPIValue        = "secret123"
+)
+
 func TestDetermineTargetLevel(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -23,11 +32,11 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Target      *string `json:"target"`
 				Environment *string `json:"environment"`
 			}{
-				Project:     "test-project",
+				Project:     testProjectSlug,
 				Target:      strPtr("production"),
 				Environment: strPtr("api"),
 			},
-			expected: "environment",
+			expected: resourceEnvironment,
 		},
 		{
 			name: "target level",
@@ -36,11 +45,11 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Target      *string `json:"target"`
 				Environment *string `json:"environment"`
 			}{
-				Project:     "test-project",
+				Project:     testProjectSlug,
 				Target:      strPtr("production"),
 				Environment: nil,
 			},
-			expected: "target",
+			expected: resourceTarget,
 		},
 		{
 			name: "project level",
@@ -49,11 +58,11 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Target      *string `json:"target"`
 				Environment *string `json:"environment"`
 			}{
-				Project:     "test-project",
+				Project:     testProjectSlug,
 				Target:      nil,
 				Environment: nil,
 			},
-			expected: "project",
+			expected: resourceProject,
 		},
 		{
 			name: "empty environment string",
@@ -62,11 +71,11 @@ func TestDetermineTargetLevel(t *testing.T) {
 				Target      *string `json:"target"`
 				Environment *string `json:"environment"`
 			}{
-				Project:     "test-project",
+				Project:     testProjectSlug,
 				Target:      strPtr("production"),
 				Environment: strPtr(""),
 			},
-			expected: "target",
+			expected: resourceTarget,
 		},
 	}
 
@@ -92,11 +101,11 @@ func TestParseSecretContent(t *testing.T) {
 API_KEY=secret123
 # Comment line
 EMPTY=`,
-			format: "env",
+			format: formatENV,
 			expected: map[string]string{
-				"DATABASE_URL": "postgres://localhost/test",
-				"API_KEY":      "secret123",
-				"EMPTY":        "",
+				sampleDatabaseURLVar: sampleDatabaseURL,
+				sampleAPIVar:         sampleAPIValue,
+				"EMPTY":              "",
 			},
 		},
 		{
@@ -106,23 +115,23 @@ EMPTY=`,
 				"API_KEY": "secret123",
 				"NESTED_JSON": "{\"key\":\"value\"}"
 			}`,
-			format: "json",
+			format: formatJSON,
 			expected: map[string]string{
-				"DATABASE_URL": "postgres://localhost/test",
-				"API_KEY":      "secret123",
-				"NESTED_JSON":  "{\"key\":\"value\"}",
+				sampleDatabaseURLVar: sampleDatabaseURL,
+				sampleAPIVar:         sampleAPIValue,
+				"NESTED_JSON":        "{\"key\":\"value\"}",
 			},
 		},
 		{
 			name:      "invalid json",
 			content:   `{"broken": json}`,
-			format:    "json",
+			format:    formatJSON,
 			wantError: true,
 		},
 		{
 			name:      "unsupported format",
 			content:   `some content`,
-			format:    "xml",
+			format:    unsupportedTestFormat,
 			wantError: true,
 		},
 		{
@@ -151,9 +160,9 @@ EMPTY=`,
 
 func TestFormatSecrets(t *testing.T) {
 	secrets := map[string]string{
-		"DATABASE_URL": "postgres://localhost/test",
-		"API_KEY":      "secret123",
-		"QUOTED":       `value with "quotes"`,
+		sampleDatabaseURLVar: sampleDatabaseURL,
+		sampleAPIVar:         sampleAPIValue,
+		"QUOTED":             `value with "quotes"`,
 	}
 
 	tests := []struct {
@@ -164,8 +173,8 @@ func TestFormatSecrets(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name:    "env format",
-			format:  "env",
+			name:    "env output",
+			format:  formatENV,
 			secrets: secrets,
 			contains: []string{
 				"DATABASE_URL=postgres://localhost/test",
@@ -174,8 +183,8 @@ func TestFormatSecrets(t *testing.T) {
 			},
 		},
 		{
-			name:    "json format",
-			format:  "json",
+			name:    "json output",
+			format:  formatJSON,
 			secrets: secrets,
 			contains: []string{
 				`"DATABASE_URL": "postgres://localhost/test"`,
@@ -185,7 +194,7 @@ func TestFormatSecrets(t *testing.T) {
 		},
 		{
 			name:    "yaml format",
-			format:  "yaml",
+			format:  formatYAML,
 			secrets: secrets,
 			contains: []string{
 				"DATABASE_URL: postgres://localhost/test",
@@ -213,8 +222,8 @@ func TestFormatSecrets(t *testing.T) {
 			},
 		},
 		{
-			name:    "unsupported format",
-			format:  "xml",
+			name:    "unsupported output format",
+			format:  unsupportedTestFormat,
 			secrets: secrets,
 			wantErr: true,
 		},

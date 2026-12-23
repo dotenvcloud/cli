@@ -10,7 +10,7 @@ import (
 )
 
 var secretCmd = &cobra.Command{
-	Use:   "secret",
+	Use:   resourceSecret,
 	Short: "Manage secrets at a hierarchy level",
 	Long: `Manage the secrets stored at a project/target/environment level.
 

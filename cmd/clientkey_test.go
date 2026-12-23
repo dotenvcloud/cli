@@ -39,30 +39,23 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		var keyObj map[string]interface{}
-		if clientManaged {
-			keyObj = map[string]interface{}{
-				"managed":              "client",
-				"version":              1,
-				"key_check_salt":       encKeyTestSalt,
-				"key_check_iterations": encKeyTestIters,
-			}
-		} else {
+		keyObj := map[string]interface{}{
+			"managed":              managedClient,
+			"version":              1,
+			"key_check_salt":       encKeyTestSalt,
+			"key_check_iterations": encKeyTestIters,
+		}
+		if !clientManaged {
 			// Server-managed now also returns the data-key salt/iterations (unified
 			// PBKDF2 derivation) alongside the key value.
-			keyObj = map[string]interface{}{
-				"managed":              "server",
-				"key":                  key,
-				"version":              1,
-				"key_check_salt":       encKeyTestSalt,
-				"key_check_iterations": encKeyTestIters,
-			}
+			keyObj["managed"] = managedServer
+			keyObj["key"] = key
 		}
 		content, _ := json.Marshal(map[string]interface{}{"key": keyObj})
 		_ = json.NewEncoder(w).Encode(map[string]interface{}{
 			"data": map[string]interface{}{
 				"type":       "encryption_keys",
-				"attributes": map[string]interface{}{"content": string(content), "format": "json"},
+				"attributes": map[string]interface{}{"content": string(content), "format": formatJSON},
 			},
 		})
 	}))

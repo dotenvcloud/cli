@@ -54,17 +54,17 @@ PowerShell:
   # and source this file from your PowerShell profile.
 `,
 	DisableFlagsInUseLine: true,
-	ValidArgs:             []string{"bash", "zsh", "fish", "powershell"},
+	ValidArgs:             []string{shellBash, shellZsh, shellFish, shellPowerShell},
 	Args:                  cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
 	RunE: func(_ *cobra.Command, args []string) error {
 		switch args[0] {
-		case "bash":
+		case shellBash:
 			return rootCmd.GenBashCompletion(os.Stdout)
-		case "zsh":
+		case shellZsh:
 			return rootCmd.GenZshCompletion(os.Stdout)
-		case "fish":
+		case shellFish:
 			return rootCmd.GenFishCompletion(os.Stdout, true)
-		case "powershell":
+		case shellPowerShell:
 			return rootCmd.GenPowerShellCompletionWithDesc(os.Stdout)
 		}
 		return nil

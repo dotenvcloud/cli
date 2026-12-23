@@ -72,7 +72,7 @@ func runInit(cmd *cobra.Command, _ []string) error {
 
 	authMethod, err := ui.Select("\nStep 3: Authentication\nHow would you like to authenticate?", []string{
 		"Login via browser (recommended)",
-		"Enter API key manually",
+		optionManualEntry,
 	})
 	if err != nil {
 		return err

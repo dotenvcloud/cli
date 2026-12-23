@@ -47,7 +47,7 @@ API key-based (tied to a single organization).`,
 }
 
 var accountListCmd = &cobra.Command{
-	Use:   "list",
+	Use:   subcommandList,
 	Short: "List all configured accounts",
 	RunE:  runAccountList,
 }
@@ -77,8 +77,8 @@ var accountRemoveCmd = &cobra.Command{
 }
 
 var accountRefreshCmd = &cobra.Command{
-	Use:   "refresh",
-	Short: "Refresh OAuth tokens for the current account",
+	Use:   subcommandRefresh,
+	Short: refreshShort,
 	RunE:  runAccountRefresh,
 }
 
@@ -220,7 +220,7 @@ func runAccountAdd(cmd *cobra.Command, _ []string) error {
 
 	authMethod, err := ui.Select("How would you like to authenticate?", []string{
 		"Login via browser (OAuth)",
-		"Enter API key manually",
+		optionManualEntry,
 	})
 	if err != nil {
 		return err

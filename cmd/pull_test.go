@@ -18,7 +18,21 @@ import (
 	"github.com/dotenvcloud/cli/test/helpers"
 )
 
-const testEncKeyPath = "/api/v1/test-org/test-project/encryption-key"
+const (
+	testEncKeyPath         = "/api/v1/test-org/test-project/encryption-key"
+	testProjectSlug        = "test-project"
+	testKeyCheckSalt       = "AAAAAAAAAAAAAAAAAAAAAA=="
+	testKeyCheckIterations = 600000
+	flagConfig             = "--config"
+	flagDecrypt            = "--decrypt"
+	pullCommand            = "pull"
+	testContextName        = "test"
+	fieldEncrypted         = "encrypted"
+	fieldFormat            = "format"
+	fieldContent           = "content"
+	fieldVersion           = "version"
+	fieldKey               = "key"
+)
 
 func TestPullCommand(t *testing.T) {
 	t.Skip("legacy — mock response shape predates hierarchy refactor; Wave 5 F-09 backfill")
@@ -35,42 +49,16 @@ func TestPullCommand_OutputFile(t *testing.T) {
 	// Create mock server — SecretsHierarchyResponse shape with one level.
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"data": map[string]interface{}{
-				"type": "secrets",
-				"attributes": map[string]interface{}{
-					"encrypted": false,
-					"format":    "env",
-					"levels": map[string]interface{}{
-						"project": map[string]interface{}{
-							"encrypted": false,
-							"content":   "TEST_VAR=test-value\n",
-							"source":    "test-project",
-						},
-					},
-				},
-			},
-		})
+		_ = json.NewEncoder(w).Encode(secretsDocument(false, "TEST_VAR=test-value\n"))
 	}))
 	defer server.Close()
 
 	// Set up config
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "test",
-		"contexts": map[string]interface{}{
-			"test": map[string]interface{}{
-				"api_url":      server.URL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	}
-	tc.WriteConfig(t, config)
+	writePullTestConfig(t, tc, server.URL)
 
 	// Create command
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"pull", "test-project", "--output", outputFile, "--config", tc.ConfigPath})
+	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, "--output", outputFile, flagConfig, tc.ConfigPath})
 
 	// Execute
 	err := rootCmd.Execute()
@@ -103,60 +91,23 @@ func TestPullCommand_Encryption(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == testEncKeyPath {
 			w.Header().Set("Content-Type", "application/json")
-			content, _ := json.Marshal(map[string]interface{}{
-				"key": map[string]interface{}{
-					"key":     keyStr,
-					"version": 1,
-				},
-			})
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"data": map[string]interface{}{
-					"type": "encryption_keys",
-					"attributes": map[string]interface{}{
-						"content": string(content),
-						"format":  "json",
-					},
-				},
-			})
+			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]interface{}{
+				fieldKey:     keyStr,
+				fieldVersion: 1,
+			}))
 		} else {
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"data": map[string]interface{}{
-					"type": "secrets",
-					"attributes": map[string]interface{}{
-						"encrypted": true,
-						"format":    "env",
-						"levels": map[string]interface{}{
-							"project": map[string]interface{}{
-								"encrypted": true,
-								"content":   encrypted,
-								"source":    "test-project",
-							},
-						},
-					},
-				},
-			})
+			_ = json.NewEncoder(w).Encode(secretsDocument(true, encrypted))
 		}
 	}))
 	defer server.Close()
 
 	// Set up config
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "test",
-		"contexts": map[string]interface{}{
-			"test": map[string]interface{}{
-				"api_url":      server.URL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	}
-	tc.WriteConfig(t, config)
+	writePullTestConfig(t, tc, server.URL)
 
 	// Create command
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"pull", "test-project", "--decrypt", "--config", tc.ConfigPath})
+	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, flagDecrypt, flagConfig, tc.ConfigPath})
 
 	// Capture output
 	var stdout bytes.Buffer
@@ -177,7 +128,7 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 	// encrypted under the PBKDF2-derived AES key (salt + iterations from the
 	// descriptor served below), which is exactly what pull derives to decrypt.
 	keyStr := "myliteralclientkey"
-	derivedKey, err := dotenv.DeriveDataKey(keyStr, "AAAAAAAAAAAAAAAAAAAAAA==", 600000)
+	derivedKey, err := dotenv.DeriveDataKey(keyStr, testKeyCheckSalt, testKeyCheckIterations)
 	require.NoError(t, err)
 	encrypted, err := dotenv.EncryptWithProjectKey("LITERAL_VAR=ok", string(derivedKey))
 	require.NoError(t, err)
@@ -188,56 +139,22 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 		// client-managed project it returns proof params, never a key. The literal
 		// --client-key value is what actually decrypts.
 		if r.URL.Path == testEncKeyPath {
-			content, _ := json.Marshal(map[string]interface{}{
-				"key": map[string]interface{}{
-					"managed":              "client",
-					"version":              1,
-					"key_check_salt":       "AAAAAAAAAAAAAAAAAAAAAA==",
-					"key_check_iterations": 600000,
-				},
-			})
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"data": map[string]interface{}{
-					"type":       "encryption_keys",
-					"attributes": map[string]interface{}{"content": string(content), "format": "json"},
-				},
-			})
+			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]interface{}{
+				"managed":              "client",
+				fieldVersion:           1,
+				"key_check_salt":       testKeyCheckSalt,
+				"key_check_iterations": testKeyCheckIterations,
+			}))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
-			"data": map[string]interface{}{
-				"type": "secrets",
-				"attributes": map[string]interface{}{
-					"encrypted": true,
-					"format":    "env",
-					"levels": map[string]interface{}{
-						"project": map[string]interface{}{
-							"encrypted": true,
-							"content":   encrypted,
-							"source":    "test-project",
-						},
-					},
-				},
-			},
-		})
+		_ = json.NewEncoder(w).Encode(secretsDocument(true, encrypted))
 	}))
 	defer server.Close()
 
-	config := map[string]interface{}{
-		"version":         "1.0",
-		"current_context": "test",
-		"contexts": map[string]interface{}{
-			"test": map[string]interface{}{
-				"api_url":      server.URL,
-				"api_key":      tc.APIKey,
-				"organization": "test-org",
-			},
-		},
-	}
-	tc.WriteConfig(t, config)
+	writePullTestConfig(t, tc, server.URL)
 
 	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{"pull", "test-project", "--decrypt", "--client-key", keyStr, "--config", tc.ConfigPath})
+	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, flagDecrypt, "--client-key", keyStr, flagConfig, tc.ConfigPath})
 
 	// The root PersistentPreRun mirrors ui.Stdout onto cmd.OutOrStdout(), so the
 	// literal-key warning lands in this same buffer as the decrypted output.
@@ -249,4 +166,50 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 
 	assert.Contains(t, stdout.String(), "LITERAL_VAR=ok")
 	assert.Contains(t, stdout.String(), "literal argument")
+}
+
+func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
+	t.Helper()
+	tc.WriteConfig(t, map[string]interface{}{
+		fieldVersion:      "1.0",
+		"current_context": testContextName,
+		"contexts": map[string]interface{}{
+			testContextName: map[string]interface{}{
+				"api_url":      apiURL,
+				"api_key":      tc.APIKey,
+				"organization": "test-org",
+			},
+		},
+	})
+}
+
+func jsonAPIDocument(resourceType string, attributes map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"data": map[string]interface{}{
+			"type":       resourceType,
+			"attributes": attributes,
+		},
+	}
+}
+
+func secretsDocument(encrypted bool, content string) map[string]interface{} {
+	return jsonAPIDocument("secrets", map[string]interface{}{
+		fieldEncrypted: encrypted,
+		fieldFormat:    "env",
+		"levels": map[string]interface{}{
+			"project": map[string]interface{}{
+				fieldEncrypted: encrypted,
+				fieldContent:   content,
+				"source":       testProjectSlug,
+			},
+		},
+	})
+}
+
+func encryptionKeyDocument(key map[string]interface{}) map[string]interface{} {
+	content, _ := json.Marshal(map[string]interface{}{fieldKey: key})
+	return jsonAPIDocument("encryption_keys", map[string]interface{}{
+		fieldContent: string(content),
+		fieldFormat:  "json",
+	})
 }

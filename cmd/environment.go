@@ -11,8 +11,8 @@ import (
 )
 
 var environmentCmd = &cobra.Command{
-	Use:     "environment",
-	Aliases: []string{"env"},
+	Use:     resourceEnvironment,
+	Aliases: []string{aliasEnv},
 	Short:   "Manage environments within a target",
 	Long:    `Create, update and delete environments. Use 'dotenv list environments <project>/<target>' to view them.`,
 	Example: `  dotenv environment create my-app production api --status production

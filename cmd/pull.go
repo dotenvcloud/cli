@@ -303,7 +303,7 @@ func processSecretLevels(
 	allSecrets := make(map[string]string)
 
 	// Order matters for merging: project -> target -> environment
-	levelOrder := []string{"project", "target", "environment"}
+	levelOrder := []string{resourceProject, resourceTarget, resourceEnvironment}
 
 	for _, levelName := range levelOrder {
 		level, exists := resp.Data.Attributes.Levels[levelName]

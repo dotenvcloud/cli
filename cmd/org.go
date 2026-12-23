@@ -21,7 +21,7 @@ var (
 
 var orgCmd = &cobra.Command{
 	Use:     "org",
-	Aliases: []string{"orgs", "organization", "organizations"},
+	Aliases: []string{"orgs", resourceOrganization, resourceOrganizations},
 	Short:   "Manage organizations within accounts",
 	Long: `Manage organizations for the current account.
 
@@ -38,7 +38,7 @@ For API key accounts, only the single organization is available.`,
 }
 
 var orgListCmd = &cobra.Command{
-	Use:   "list",
+	Use:   subcommandList,
 	Short: "List organizations for the current account",
 	PreRunE: func(cmd *cobra.Command, _ []string) error {
 		if !orgNoRefresh {
@@ -73,7 +73,7 @@ If no organization is specified, an interactive selection will be shown.`,
 }
 
 var orgRefreshCmd = &cobra.Command{
-	Use:   "refresh",
+	Use:   subcommandRefresh,
 	Short: "Refresh the organization list",
 	Long: `Refresh the organization list for the current account.
 
