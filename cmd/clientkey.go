@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -196,21 +197,26 @@ func looksLikePath(value string) bool {
 
 // resolveOldClientKey resolves and VALIDATES the key for a rotated client-managed
 // key version. Candidates (each a file path or literal value, from repeatable
-// --old-key flags) are tried first, then the interactive prompt — every candidate
-// is checked against the key version's stored proof BEFORE use, so a wrong key is
-// rejected up front rather than producing garbage. When the old key has no stored
-// proof, the first resolvable candidate is accepted (AES-GCM authentication is
-// the backstop). No env-var tier on purpose: a stale DOTENV_CLIENT_KEY must never
-// silently masquerade as an old key.
+// --old-key flags) are tried first, then the interactive prompt. A key is
+// accepted only if it decrypts sample, a ciphertext under that key version.
+// Without a usable sample, a proof served by an older server is checked
+// instead, and with neither the first resolvable candidate is accepted
+// (AES-GCM authentication is the backstop). No env-var tier on purpose: a stale
+// DOTENV_CLIENT_KEY must never silently masquerade as an old key.
 func resolveOldClientKey(
 	keyVersion string,
 	hist *dotenv.EncryptionKeyVersion,
+	sample string,
 	candidates []string,
 	prompt func() (string, error),
 ) (string, error) {
 	verify := func(value string) (bool, error) {
+		if isCiphertext(sample) {
+			_, err := decryptUnderOldKey(sample, value, hist)
+			return err == nil, nil
+		}
 		if hist == nil || hist.KeyCheck == "" {
-			return true, nil // no proof recorded; GCM auth is the backstop
+			return true, nil
 		}
 		return dotenv.VerifyKeyProof(value, hist.KeyCheckSalt, hist.KeyCheckIterations, hist.KeyCheck)
 	}
@@ -272,4 +278,24 @@ func projectIsClientManaged(ctx context.Context, client *dotenv.Client, projectS
 		return false
 	}
 	return desc.IsClientManaged || desc.Managed == managedClient
+}
+
+// decryptUnderOldKey decrypts content with an old client key, deriving the data
+// key from the key version's salt when it has one.
+func decryptUnderOldKey(content, keyValue string, hist *dotenv.EncryptionKeyVersion) (string, error) {
+	if hist != nil && hist.KeyCheckSalt != "" {
+		dataKey, err := dotenv.DeriveDataKey(keyValue, hist.KeyCheckSalt, hist.KeyCheckIterations)
+		if err != nil {
+			return "", fmt.Errorf("failed to derive the old data key: %w", err)
+		}
+		return dotenv.Decrypt(content, dataKey)
+	}
+	return dotenv.Decrypt(content, []byte(keyValue))
+}
+
+// isCiphertext reports whether value has the base64(IV + ciphertext + tag)
+// shape, i.e. can be used to test a key.
+func isCiphertext(value string) bool {
+	raw, err := base64.StdEncoding.DecodeString(value)
+	return err == nil && len(raw) >= 28
 }

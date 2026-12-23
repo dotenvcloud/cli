@@ -180,17 +180,7 @@ func reencryptVersion(
 	content, oldKeyValue, currentDataKey string,
 	hist *dotenv.EncryptionKeyVersion,
 ) (cipher string, decrypted bool, err error) {
-	var plaintext string
-	var derr error
-	if hist != nil && hist.KeyCheckSalt != "" {
-		oldData, e := dotenv.DeriveDataKey(oldKeyValue, hist.KeyCheckSalt, hist.KeyCheckIterations)
-		if e != nil {
-			return "", false, fmt.Errorf("failed to derive the old data key: %w", e)
-		}
-		plaintext, derr = dotenv.Decrypt(content, oldData)
-	} else {
-		plaintext, derr = dotenv.Decrypt(content, []byte(oldKeyValue))
-	}
+	plaintext, derr := decryptUnderOldKey(content, oldKeyValue, hist)
 	if derr != nil {
 		return "", false, nil // undecryptable with the supplied key — caller skips
 	}
@@ -236,7 +226,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	currentProof, err := dotenv.DeriveKeyProof(current.key, current.proofSalt, current.proofIters)
+	currentProofs, err := dotenv.DeriveKeyProofs(current.key, current.proofSalt, current.proofIters)
 	if err != nil {
 		return fmt.Errorf("failed to derive the current key proof: %w", err)
 	}
@@ -274,7 +264,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 			oldKeyValue, ok := resolvedOld[p.KeyVersion]
 			if !ok {
 				hist := byVersion[p.KeyVersion]
-				oldKeyValue, perr = resolveOldClientKey(p.KeyVersion, hist, keyOldKeys, promptForClientKey)
+				oldKeyValue, perr = resolveOldClientKey(p.KeyVersion, hist, p.Content, keyOldKeys, promptForClientKey)
 				if perr != nil {
 					return perr
 				}
@@ -299,7 +289,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 			)
 		}
 
-		updated, left, subResp, serr := client.Encryption.SubmitReencryptedHistory(ctx, project, batch, currentProof)
+		updated, left, subResp, serr := client.Encryption.SubmitReencryptedHistoryWithProofs(ctx, project, batch, currentProofs)
 		if subResp != nil {
 			subResp.Body.Close()
 		}

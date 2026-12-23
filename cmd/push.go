@@ -156,44 +156,46 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 // via resolveEncryptionKey; this wrapper adds push's --encrypt=false handling,
 // the proof derivation, and a guard against silently uploading plaintext to a
 // client-managed project.
-func resolvePushEncryptionKey(ctx context.Context, client *dotenv.Client, projectSlug string) (encKey, keyProof string, err error) {
+func resolvePushEncryptionKey(
+	ctx context.Context, client *dotenv.Client, projectSlug string,
+) (encKey string, keyProof dotenv.KeyProofs, err error) {
 	if !pushEncrypt {
 		if projectIsClientManaged(ctx, client, projectSlug) {
 			ui.PrintWarningf("--encrypt=false on a client-managed project would upload PLAINTEXT secrets, defeating client-side encryption.")
 			ok, confirmErr := ui.Confirm("Push plaintext anyway?", false)
 			if confirmErr != nil {
-				return "", "", fmt.Errorf(
+				return "", dotenv.KeyProofs{}, fmt.Errorf(
 					"refusing to push plaintext to a client-managed project; " +
 						"remove --encrypt=false (or run interactively to confirm)",
 				)
 			}
 			if !ok {
-				return "", "", fmt.Errorf("push canceled")
+				return "", dotenv.KeyProofs{}, fmt.Errorf("push canceled")
 			}
 		}
-		return "", "", nil
+		return "", dotenv.KeyProofs{}, nil
 	}
 
 	rk, rerr := resolveEncryptionKey(ctx, client, projectSlug, pushClientKey, promptForClientKey)
 	if rerr != nil {
-		return "", "", rerr
+		return "", dotenv.KeyProofs{}, rerr
 	}
 
 	// Client-managed: derive the proof the server verifies against its stored
 	// proof. Without proof params the server has no verification configured.
 	if rk.managed == managedClient {
 		if rk.proofSalt == "" {
-			return "", "", fmt.Errorf(
+			return "", dotenv.KeyProofs{}, fmt.Errorf(
 				"this project's client-managed key has no verification configured; " +
 					"re-establish its encryption key (web key setup) or recreate it " +
 					"with `dotenv project create --storage client`",
 			)
 		}
-		proof, perr := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
+		proofs, perr := dotenv.DeriveKeyProofs(rk.key, rk.proofSalt, rk.proofIters)
 		if perr != nil {
-			return "", "", fmt.Errorf("failed to derive key proof: %w", perr)
+			return "", dotenv.KeyProofs{}, fmt.Errorf("failed to derive key proof: %w", perr)
 		}
-		keyProof = proof
+		keyProof = proofs
 	}
 
 	// For client-managed projects this returns the PBKDF2-derived AES key (not
@@ -201,7 +203,7 @@ func resolvePushEncryptionKey(ctx context.Context, client *dotenv.Client, projec
 	// key; server-managed projects return the server key unchanged.
 	dk, derr := rk.dataKey()
 	if derr != nil {
-		return "", "", derr
+		return "", dotenv.KeyProofs{}, derr
 	}
 
 	return dk, keyProof, nil
@@ -219,7 +221,7 @@ func slugForLabel(selected string, labels []string, slugAt func(int) string) (st
 }
 
 func pushSingleFile(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	targetSlug, environmentSlug, filename string, encKey, keyProof string, force bool,
+	targetSlug, environmentSlug, filename string, encKey string, keyProof dotenv.KeyProofs, force bool,
 ) error {
 	return storeSecretLevel(ctx, client, project.Slug, targetSlug, environmentSlug, filename, encKey, keyProof, force)
 }
@@ -233,7 +235,7 @@ type secretSet struct {
 }
 
 func pushMultipleFiles(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	projectFile, targetFile, envFile string, encKey, keyProof string, force bool,
+	projectFile, targetFile, envFile string, encKey string, keyProof dotenv.KeyProofs, force bool,
 ) error {
 	sets, err := buildSecretSets(ctx, client, project, projectFile, targetFile, envFile)
 	if err != nil {
@@ -339,7 +341,7 @@ func promptForEnvironment(ctx context.Context, client *dotenv.Client, projectSlu
 // whole file content is encrypted as one blob, mirroring how the web stores
 // secrets and how pull reads them back.
 func storeSecretLevel(ctx context.Context, client *dotenv.Client,
-	projectSlug, targetSlug, environmentSlug, filename, encKey, keyProof string, force bool,
+	projectSlug, targetSlug, environmentSlug, filename, encKey string, keyProof dotenv.KeyProofs, force bool,
 ) error {
 	level := deepestLevel(targetSlug, environmentSlug)
 	ui.PrintInfof("Reading %s-level secrets from %s...", level, filename)
@@ -374,7 +376,7 @@ func storeSecretLevel(ctx context.Context, client *dotenv.Client,
 	}
 
 	ui.PrintInfof("Pushing secrets...")
-	resp, err := client.Secrets.StoreSecretsWithOptions(ctx, projectSlug, targetSlug, environmentSlug, blob, keyProof, pushNoBackup)
+	resp, err := client.Secrets.StoreSecretsWithProofs(ctx, projectSlug, targetSlug, environmentSlug, blob, keyProof, pushNoBackup)
 	if resp != nil {
 		defer resp.Body.Close()
 	}

@@ -246,21 +246,12 @@ func fetchAndDecryptVersion(
 		)
 	}
 
-	oldKey, err := resolveOldClientKey(version.Key.Version, version.Key, oldKeys, promptForClientKey)
+	oldKey, err := resolveOldClientKey(version.Key.Version, version.Key, version.Content, oldKeys, promptForClientKey)
 	if err != nil {
 		return "", err
 	}
 
-	if version.Key.KeyCheckSalt != "" {
-		dataKey, dkErr := dotenv.DeriveDataKey(oldKey, version.Key.KeyCheckSalt, version.Key.KeyCheckIterations)
-		if dkErr != nil {
-			return "", fmt.Errorf("failed to derive old data key: %w", dkErr)
-		}
-		return dotenv.Decrypt(version.Content, dataKey)
-	}
-
-	// Legacy old key without a salt: padKey fallback.
-	return dotenv.Decrypt(version.Content, []byte(oldKey))
+	return decryptUnderOldKey(version.Content, oldKey, version.Key)
 }
 
 // fetchAndDecryptCurrentLevel fetches the LIVE current secret for the deepest
