@@ -274,3 +274,10 @@ func generateLargeEnvFile(entries int) string {
 	}
 	return sb.String()
 }
+
+func TestParser_EscapedBackslashBeforeALetterStaysABackslash(t *testing.T) {
+	got, err := NewParser(nil).ParseString(`DIR="C:\\tools\\new\\runner"`)
+	require.NoError(t, err)
+
+	assert.Equal(t, `C:\tools\new\runner`, got["DIR"])
+}

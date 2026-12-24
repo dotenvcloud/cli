@@ -178,25 +178,36 @@ func (p *Parser) processValue(value string) string {
 	return value
 }
 
-// processEscapes handles common escape sequences
+// processEscapes decodes \n, \r, \t, \\, \" and \' in one pass; any other
+// backslash sequence is kept as written.
 func processEscapes(value string) string {
-	replacements := []struct {
-		from string
-		to   string
-	}{
-		{`\n`, "\n"},
-		{`\r`, "\r"},
-		{`\t`, "\t"},
-		{`\\`, "\\"},
-		{`\"`, "\""},
-		{`\'`, "'"},
+	if !strings.Contains(value, `\`) {
+		return value
 	}
 
-	for _, r := range replacements {
-		value = strings.ReplaceAll(value, r.from, r.to)
+	var b strings.Builder
+	b.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		if value[i] != '\\' || i == len(value)-1 {
+			b.WriteByte(value[i])
+			continue
+		}
+		i++
+		switch value[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case '\\', '"', '\'':
+			b.WriteByte(value[i])
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(value[i])
+		}
 	}
-
-	return value
+	return b.String()
 }
 
 // interpolateVariables expands ${VAR} and $VAR references
