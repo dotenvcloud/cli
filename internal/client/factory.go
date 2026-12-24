@@ -6,6 +6,7 @@ import (
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
+	"github.com/dotenvcloud/cli/internal/build"
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/constants"
 )
@@ -48,7 +49,7 @@ func NewFactory(defaultBaseURL string) *Factory {
 // Options is a config struct built a handful of times at startup, so passing it
 // by value (gocritic hugeParam) is fine and keeps callers simple.
 func (f *Factory) NewClient(opts Options) *dotenv.Client { //nolint:gocritic // hugeParam: see above
-	clientOpts := []dotenv.ClientOption{}
+	clientOpts := []dotenv.ClientOption{dotenv.WithUserAgent("dotenv-cli/" + build.GetInfo().Version)}
 
 	// Set base URL
 	baseURL := opts.BaseURL
