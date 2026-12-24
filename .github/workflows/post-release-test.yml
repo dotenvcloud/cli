@@ -78,9 +78,11 @@ jobs:
 
       - name: Run the install script
         run: |
-          bash install.sh
-          export PATH="$HOME/.local/bin:$PATH"
-          dotenv version
+          version="${VERSION_INPUT#v}"
+          prefix="$RUNNER_TEMP/dotenv"
+          bash install.sh --prefix "$prefix"
+          "$prefix/bin/dotenv" version | tee out.txt
+          grep -F "DotEnv CLI ${version} " out.txt
 
   test-docker-hub:
     runs-on: ubuntu-latest

@@ -251,14 +251,38 @@ else
     fail "no release source fails with a clear message"; log_of no-source
 fi
 
-# 9. The footer points at the CLI installation docs.
+# 9. Another dotenv earlier on PATH is reported, and only then.
+fakebin="$WORK/fakebin"
+mkdir -p "$fakebin"
+printf '#!/bin/sh\necho "not the DotEnv CLI"\n' > "$fakebin/dotenv"
+chmod +x "$fakebin/dotenv"
+prefix="$WORK/shadowed/prefix"
+run_install shadowed "$fakebin:$shim:$BASE_PATH:$prefix/bin" --prefix "$prefix"
+if [ "$(status_of shadowed)" = 0 ] && [ -x "$prefix/bin/dotenv" ] \
+    && log_of shadowed | grep -qF "Another \`dotenv\` ($fakebin/dotenv) comes first on your PATH" \
+    && log_of shadowed | grep -qF 'https://dotenv.cloud/documentation/cli/troubleshooting#content-dotenv-runs-the-ruby-dotenv-gem'; then
+    pass "shadowing dotenv is reported"
+else
+    fail "shadowing dotenv is reported"; log_of shadowed
+fi
+
+prefix="$WORK/first/prefix"
+run_install first "$prefix/bin:$fakebin:$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of first)" = 0 ] && log_of first | grep -q 'Installation successful' \
+    && ! log_of first | grep -q 'comes first on your PATH'; then
+    pass "no shadow warning when the CLI comes first"
+else
+    fail "no shadow warning when the CLI comes first"; log_of first
+fi
+
+# 10. The footer points at the CLI installation docs.
 if log_of clean | grep -q 'https://dotenv.cloud/documentation/cli/installation'; then
     pass "documentation link"
 else
     fail "documentation link"; log_of clean
 fi
 
-# 10. With cosign available, the signature is verified, tampering fails with
+# 11. With cosign available, the signature is verified, tampering fails with
 #    cosign's output shown, and an unreachable Sigstore fails closed.
 if [ -n "${COSIGN_BIN_DIR:-}" ]; then
     prefix="$WORK/signed/prefix"
