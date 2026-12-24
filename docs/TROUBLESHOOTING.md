@@ -104,17 +104,15 @@ which -a dotenv
    ```bash
    uname -m
    # x86_64 = amd64
-   # aarch64 = arm64
+   # aarch64 or arm64 = arm64
+   # i386 or i686 = 386
    ```
 
-2. **Download correct version**:
+2. **Reinstall with the install script**, which picks the archive for your OS and architecture:
    ```bash
-   # For Apple Silicon Mac
-   curl -Lo dotenv https://github.com/dotenv/cli/releases/latest/download/dotenv-darwin-arm64
-   
-   # For Intel Mac
-   curl -Lo dotenv https://github.com/dotenv/cli/releases/latest/download/dotenv-darwin-amd64
+   curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
+   Release archives are named `dotenv-cli_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) on the [releases page](https://github.com/dotenvcloud/cli/releases).
 
 ## Authentication Problems
 
