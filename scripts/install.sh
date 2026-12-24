@@ -33,6 +33,7 @@ INSTALL_DIR_USER="$HOME/.local/bin"
 BINARY_NAME="dotenv"
 DOCS_URL="https://dotenv.cloud/documentation/cli/installation"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
+MAX_ATTEMPTS=3
 DRY_RUN=0
 NIGHTLY=0
 PREFIX=""
@@ -122,11 +123,30 @@ get_nightly_asset() {
     rm -f "$tmp"
 }
 
+# Download a URL. An HTTP error fails at once; network errors are retried.
 download() {
-    local url="$1" out="$2"
-    if ! curl -fsSL --retry 2 -o "$out" "$url"; then
-        error "Failed to download $url"
-    fi
+    local url="$1" out="$2" attempt=1 status
+    while :; do
+        status=0
+        curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 30 \
+            -o "$out" "$url" || status=$?
+        [ "$status" = 0 ] && return 0
+        if [ "$status" = 22 ]; then
+            error "Failed to download $url (HTTP error)"
+        fi
+        if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+            error "Failed to download $url after $MAX_ATTEMPTS attempts (curl exit $status)"
+        fi
+        warn "Download of $url failed (curl exit $status), retrying..."
+        sleep $((attempt * 2))
+        attempt=$((attempt + 1))
+    done
+}
+
+# Whether cosign output reports that Sigstore (its TUF trust root or
+# transparency log) could not be reached, rather than a failed verification.
+sigstore_unreachable() {
+    echo "$1" | grep -qiE 'trusted root|from tuf|tuf (refresh|client)|dial tcp|i/o timeout|connection refused|no such host|tls handshake|deadline exceeded'
 }
 
 sha256_of() {
@@ -152,14 +172,29 @@ verify_signature() {
         identity="https://github.com/$GITHUB_REPO/.github/workflows/release.yml@refs/tags/$TAG"
     fi
     download "$BASE_URL/checksums.txt.bundle" "$dir/checksums.txt.bundle"
-    if ! cosign verify-blob \
-        --bundle "$dir/checksums.txt.bundle" \
-        --certificate-identity "$identity" \
-        --certificate-oidc-issuer "$OIDC_ISSUER" \
-        "$dir/checksums.txt" >/dev/null 2>&1; then
-        error "Signature verification of checksums.txt failed"
-    fi
-    info "Signature verified"
+
+    local attempt=1 output
+    while :; do
+        if output=$(cosign verify-blob \
+            --bundle "$dir/checksums.txt.bundle" \
+            --certificate-identity "$identity" \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            "$dir/checksums.txt" 2>&1); then
+            info "Signature verified"
+            return 0
+        fi
+        if ! sigstore_unreachable "$output"; then
+            echo "$output" >&2
+            error "checksums.txt does not match its signature (expected signer: $identity)"
+        fi
+        if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+            echo "$output" >&2
+            error "Could not reach Sigstore to verify the signature of checksums.txt. Retry later, or run the installer without cosign on PATH to rely on the checksum alone."
+        fi
+        warn "Could not reach Sigstore, retrying..."
+        sleep $((attempt * 2))
+        attempt=$((attempt + 1))
+    done
 }
 
 # Verify the archive against checksums.txt.
