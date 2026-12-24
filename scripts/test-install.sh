@@ -20,9 +20,10 @@ fail() {
     failures=$((failures + 1))
 }
 
-# A curl wrapper that can tamper with checksums.txt, break the archive URL
-# and record whether an Authorization header was passed. The test token is
-# never sent; a real GITHUB_TOKEN is passed through.
+# A curl wrapper that can tamper with checksums.txt, break the archive URL,
+# fail the first checksums.txt download with a network error, and record
+# whether an Authorization header was passed. The test token is never sent;
+# a real GITHUB_TOKEN is passed through.
 make_curl_shim() {
     local dir="$1"
     mkdir -p "$dir"
@@ -45,6 +46,11 @@ for a in "\$@"; do
     args+=("\$a")
     prev="\$a"
 done
+if [ "\${SHIM_FLAKY_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]] && [ ! -e "$dir/flaky.done" ]; then
+    touch "$dir/flaky.done"
+    echo "curl: (35) Recv failure: Operation timed out" >&2
+    exit 35
+fi
 "$REAL_CURL" "\${args[@]}"
 status=\$?
 if [ "\${SHIM_TAMPER_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]]; then
@@ -53,6 +59,17 @@ fi
 exit \$status
 EOF
     chmod +x "$dir/curl"
+}
+
+# A cosign wrapper that cannot reach Sigstore.
+make_offline_cosign_shim() {
+    local dir="$1" real="$2"
+    mkdir -p "$dir"
+    cat > "$dir/cosign" <<EOF
+#!/usr/bin/env bash
+HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 exec "$real/cosign" "\$@"
+EOF
+    chmod +x "$dir/cosign"
 }
 
 make_uname_shim() {
@@ -137,14 +154,25 @@ else
     fail "386 resolves the 386 asset"; log_of i686
 fi
 
-# 6. The footer points at the CLI installation docs.
+# 6. A network error on a download is retried.
+rm -f "$shim/flaky.done"
+prefix="$WORK/flaky/prefix"
+SHIM_FLAKY_CHECKSUMS=1 run_install flaky "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of flaky)" = 0 ] && [ -x "$prefix/bin/dotenv" ] && log_of flaky | grep -q 'retrying'; then
+    pass "network error on download is retried"
+else
+    fail "network error on download is retried"; log_of flaky
+fi
+
+# 7. The footer points at the CLI installation docs.
 if log_of clean | grep -q 'https://dotenv.cloud/documentation/cli/installation'; then
     pass "documentation link"
 else
     fail "documentation link"; log_of clean
 fi
 
-# 7. With cosign available, the signature is verified, and tampering fails.
+# 8. With cosign available, the signature is verified, tampering fails with
+#    cosign's output shown, and an unreachable Sigstore fails closed.
 if [ -n "${COSIGN_BIN_DIR:-}" ]; then
     prefix="$WORK/signed/prefix"
     run_install signed "$shim:$COSIGN_BIN_DIR:$BASE_PATH" --prefix "$prefix"
@@ -156,10 +184,22 @@ if [ -n "${COSIGN_BIN_DIR:-}" ]; then
 
     prefix="$WORK/signed-tampered/prefix"
     SHIM_TAMPER_CHECKSUMS=1 run_install signed-tampered "$shim:$COSIGN_BIN_DIR:$BASE_PATH" --prefix "$prefix"
-    if [ "$(status_of signed-tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ]; then
+    if [ "$(status_of signed-tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
+        && log_of signed-tampered | grep -q 'does not match its signature' \
+        && log_of signed-tampered | grep -q 'invalid signature'; then
         pass "tampered checksums fail signature verification"
     else
         fail "tampered checksums fail signature verification"; log_of signed-tampered
+    fi
+
+    make_offline_cosign_shim "$WORK/offline-cosign" "$COSIGN_BIN_DIR"
+    prefix="$WORK/sigstore-down/prefix"
+    run_install sigstore-down "$shim:$WORK/offline-cosign:$BASE_PATH" --prefix "$prefix"
+    if [ "$(status_of sigstore-down)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
+        && log_of sigstore-down | grep -q 'Could not reach Sigstore'; then
+        pass "unreachable Sigstore fails closed with a clear message"
+    else
+        fail "unreachable Sigstore fails closed with a clear message"; log_of sigstore-down
     fi
 else
     echo "SKIP: cosign cases (COSIGN_BIN_DIR not set)"
