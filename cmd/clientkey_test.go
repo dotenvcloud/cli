@@ -86,50 +86,27 @@ func noPromptT(t *testing.T) func() (string, error) {
 	}
 }
 
-func TestLooksLikePath(t *testing.T) {
-	cases := map[string]bool{
-		"./key":            true,
-		"keys/app.key":     true,
-		"~/secret":         true,
-		`C:\keys\app`:      true,
-		"app.pem":          true,
-		"secret.txt":       true,
-		"data.json":        true,
-		"blob.b64":         true,
-		".env":             true,
-		"abcdef0123456789": false,
-		"myrawkeyvalue":    false,
-		"PROJECTKEY":       false,
-	}
-	for in, want := range cases {
-		if got := looksLikePath(in); got != want {
-			t.Errorf("looksLikePath(%q) = %v, want %v", in, got, want)
-		}
-	}
-}
-
-func TestInterpretClientKeyFlag(t *testing.T) {
-	t.Run("file path is read and trimmed", func(t *testing.T) {
+func TestReadKeyFile(t *testing.T) {
+	t.Run("file is read and trimmed", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "k.key")
 		require.NoError(t, os.WriteFile(p, []byte("filekeyvalue\n"), 0o600))
-		got, err := interpretClientKeyFlag(p)
+		got, err := readKeyFile("--client-key", p, "the prompt")
 		require.NoError(t, err)
 		require.Equal(t, "filekeyvalue", got)
 	})
 
-	t.Run("missing path-like value errors instead of being used as a key", func(t *testing.T) {
-		_, err := interpretClientKeyFlag(filepath.Join(t.TempDir(), "typo.key"))
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "client key file not found")
-	})
-
-	t.Run("literal value is used with a warning", func(t *testing.T) {
-		buf := captureUI(t)
-		got, err := interpretClientKeyFlag("rawkeyvalue123")
-		require.NoError(t, err)
-		require.Equal(t, "rawkeyvalue123", got)
-		require.Contains(t, buf.String(), "literal argument")
-	})
+	for name, value := range map[string]string{
+		"literal key":  "rawkeyvalue123",
+		"missing file": filepath.Join(t.TempDir(), "typo.key"),
+		"directory":    t.TempDir(),
+	} {
+		t.Run(name+" is rejected without echoing the value", func(t *testing.T) {
+			_, err := readKeyFile("--client-key", value, "the prompt")
+			require.Error(t, err)
+			require.EqualError(t, err,
+				"--client-key takes a path to a key file, and the value given is not a readable file. To pass the key itself, use the prompt")
+		})
+	}
 }
 
 func TestResolveEncryptionKey(t *testing.T) {
@@ -236,7 +213,8 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		origEnc, origKey := pushEncrypt, pushClientKey
 		t.Cleanup(func() { pushEncrypt, pushClientKey = origEnc, origKey })
 		pushEncrypt = true
-		pushClientKey = "myclientkey" // literal value
+		pushClientKey = filepath.Join(t.TempDir(), "client.key")
+		require.NoError(t, os.WriteFile(pushClientKey, []byte("myclientkey"), 0o600))
 		_ = captureUI(t)
 		client := newEncKeyServer(t, true, "")
 

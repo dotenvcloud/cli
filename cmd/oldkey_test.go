@@ -36,30 +36,39 @@ func sampleUnder(t *testing.T, key string) string {
 	return cipher
 }
 
+func keyFile(t *testing.T, value string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "old.key")
+	require.NoError(t, os.WriteFile(path, []byte(value+"\n"), 0o600))
+	return path
+}
+
 func TestResolveOldClientKey(t *testing.T) {
 	correct := "the-old-key"
 	hist := oldKeyDescriptor()
 	sample := sampleUnder(t, correct)
+	correctFile, wrongFile := keyFile(t, correct), keyFile(t, wrongKey)
 
 	noPrompt := func() (string, error) { return "", fmt.Errorf("prompt should not be called") }
 
-	t.Run("accepts a candidate that decrypts the sample", func(t *testing.T) {
-		key, err := resolveOldClientKey("1", hist, sample, []string{correct}, noPrompt)
+	t.Run("accepts a key file that decrypts the sample", func(t *testing.T) {
+		key, err := resolveOldClientKey("1", hist, sample, []string{correctFile}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 	})
 
-	t.Run("accepts a matching key file", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "old.key")
-		require.NoError(t, os.WriteFile(path, []byte(correct+"\n"), 0o600))
+	t.Run("rejects a literal key without echoing it", func(t *testing.T) {
+		buf := captureUI(t)
 
-		key, err := resolveOldClientKey("1", hist, sample, []string{path}, noPrompt)
-		require.NoError(t, err)
-		require.Equal(t, correct, key)
+		_, err := resolveOldClientKey("1", hist, sample, []string{correct}, noPrompt)
+
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "--old-key takes a path to a key file")
+		require.NotContains(t, err.Error()+buf.String(), correct)
 	})
 
 	t.Run("tries every candidate before prompting", func(t *testing.T) {
-		key, err := resolveOldClientKey("1", hist, sample, []string{wrongKey, correct}, noPrompt)
+		key, err := resolveOldClientKey("1", hist, sample, []string{wrongFile, correctFile}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 	})
@@ -71,7 +80,7 @@ func TestResolveOldClientKey(t *testing.T) {
 			return correct, nil
 		}
 
-		key, err := resolveOldClientKey("1", hist, sample, []string{wrongKey}, prompt)
+		key, err := resolveOldClientKey("1", hist, sample, []string{wrongFile}, prompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 		require.Equal(t, 1, prompted)
@@ -89,15 +98,15 @@ func TestResolveOldClientKey(t *testing.T) {
 		withProof := oldKeyDescriptor()
 		withProof.KeyCheck, _ = dotenv.DeriveLegacyKeyProof(correct, oldKeySalt, 1000)
 
-		_, err := resolveOldClientKey("1", withProof, "", []string{wrongKey}, func() (string, error) { return stillWrongKey, nil })
+		_, err := resolveOldClientKey("1", withProof, "", []string{wrongFile}, func() (string, error) { return stillWrongKey, nil })
 		require.Error(t, err)
-		key, err := resolveOldClientKey("1", withProof, "", []string{correct}, noPrompt)
+		key, err := resolveOldClientKey("1", withProof, "", []string{correctFile}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, correct, key)
 	})
 
 	t.Run("accepts the first candidate when there is nothing to check against", func(t *testing.T) {
-		key, err := resolveOldClientKey("1", oldKeyDescriptor(), "", []string{"anything"}, noPrompt)
+		key, err := resolveOldClientKey("1", oldKeyDescriptor(), "", []string{keyFile(t, "anything")}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, "anything", key)
 	})

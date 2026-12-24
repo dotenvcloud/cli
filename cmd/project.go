@@ -47,7 +47,7 @@ func init() {
 	projectCreateCmd.Flags().StringVar(&projectFormat, "format", "", "secret format (env, json, yaml, text)")
 	projectCreateCmd.Flags().StringVar(&projectStorage, "storage", "", "encryption storage mode: client (default) or server")
 	projectCreateCmd.Flags().StringVar(&projectClientKey, "client-key", "",
-		"client encryption key file or value (client-managed); prompted if omitted")
+		"client encryption key file (client-managed); prompted if omitted")
 
 	projectUpdateCmd = &cobra.Command{
 		Use:   "update [project]",

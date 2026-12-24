@@ -75,7 +75,7 @@ func init() {
 	pushCmd.Flags().BoolVarP(&pushForce, "force", "f", false,
 		"overwrite existing secrets")
 	pushCmd.Flags().StringVar(&pushClientKey, "client-key", "",
-		"path to a client encryption key file, or the key value itself")
+		"path to a client encryption key file")
 	pushCmd.Flags().BoolVar(&pushEncrypt, "encrypt", true,
 		"encrypt secrets before pushing")
 	pushCmd.Flags().BoolVar(&pushNoBackup, "no-backup", false,
