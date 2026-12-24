@@ -31,9 +31,10 @@ Before you begin, ensure you have:
 curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
-**Windows (PowerShell as Administrator):**
+**Windows (Scoop):**
 ```powershell
-iwr -useb https://dotenv.cloud/install.ps1 | iex
+scoop bucket add dotenv https://github.com/dotenvcloud/scoop-bucket
+scoop install dotenv-cli
 ```
 
 ### Verify Installation
