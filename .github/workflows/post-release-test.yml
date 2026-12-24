@@ -24,7 +24,7 @@ jobs:
       
       - name: Test Homebrew installation
         run: |
-          brew tap dotenvcloud/dotenv
+          brew tap dotenvcloud/tap
           brew install dotenv-cli
           dotenv version
           dotenv --help
