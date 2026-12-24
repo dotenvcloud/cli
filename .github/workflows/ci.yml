@@ -233,6 +233,11 @@ jobs:
   install-script:
     name: Install script (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read  # wait-for-nightly.sh lists Nightly runs
+    env:
+      GH_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
@@ -242,13 +247,19 @@ jobs:
 
       - name: Shellcheck
         if: matrix.os == 'ubuntu-latest'
-        run: shellcheck scripts/install.sh scripts/test-install.sh
+        run: shellcheck scripts/install.sh scripts/test-install.sh scripts/wait-for-nightly.sh
+
+      - name: Wait for Nightly to finish publishing
+        run: ./scripts/wait-for-nightly.sh
 
       - name: Test without cosign
         run: ./scripts/test-install.sh
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Wait for Nightly to finish publishing
+        run: ./scripts/wait-for-nightly.sh
 
       - name: Test with cosign
         run: COSIGN_BIN_DIR="$(dirname "$(command -v cosign)")" ./scripts/test-install.sh
