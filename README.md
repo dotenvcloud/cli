@@ -33,7 +33,7 @@ Using Homebrew:
 brew install dotenvcloud/tap/dotenv-cli
 ```
 
-If `dotenv version` runs a different program (such as the Ruby `dotenv` gem), see [Another dotenv command runs instead](docs/TROUBLESHOOTING.md#another-dotenv-command-runs-instead).
+If `dotenv version` does not print `DotEnv CLI …`, see [`dotenv` runs the Ruby dotenv gem](docs/TROUBLESHOOTING.md#dotenv-runs-the-ruby-dotenv-gem).
 
 Using curl:
 ```bash

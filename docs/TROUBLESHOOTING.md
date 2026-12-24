@@ -44,33 +44,24 @@ Solutions for common issues with DotEnv CLI.
    curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
 
-### Another dotenv Command Runs Instead
+### `dotenv` runs the Ruby dotenv gem
 
-**Problem**: `dotenv version` does not print `DotEnv CLI …`, or fails with an error such as `No such file or directory @ rb_sysopen - .env`. Another program named `dotenv`, usually the one from the Ruby `dotenv` gem, comes earlier in your `PATH`. Homebrew warns about this during install ("executables are shadowed by commands in …").
+If `dotenv version` does not print `DotEnv CLI …`, or a `dotenv` command is not recognised, the
+Ruby `dotenv` gem's executable may come first on your `PATH`. Homebrew warns about this as
+executables "shadowed by commands in …/lib/ruby/gems/…/bin". List every `dotenv` on your `PATH`:
 
-**Check**:
 ```bash
 which -a dotenv
+type -a dotenv
 ```
 
-**Solutions**:
+To fix it, do one of the following:
 
-1. **Put the DotEnv CLI first in your `PATH`**, for example for Homebrew:
-   ```bash
-   echo 'export PATH="$(brew --prefix)/bin:$PATH"' >> ~/.zshrc
-   source ~/.zshrc
-   ```
+- Put Homebrew's `bin` (or wherever the DotEnv CLI is installed) before the gem's `bin` in `PATH`.
+- Call the DotEnv CLI by its full path, for example `$(brew --prefix)/bin/dotenv`.
+- Run `gem uninstall dotenv` if you don't need the gem.
 
-2. **Run it by its full path**:
-   ```bash
-   "$(brew --prefix)/bin/dotenv" version
-   ```
-
-3. **Remove the Ruby gem's global executable** if you don't use it:
-   ```bash
-   gem uninstall dotenv
-   ```
-   Ruby projects that depend on the gem can still run it with `bundle exec dotenv`.
+Bundler projects that use the gem keep working through `bundle exec dotenv`.
 
 ### Permission Denied
 
