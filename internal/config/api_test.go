@@ -153,6 +153,18 @@ func TestShouldSkipTLSVerify(t *testing.T) {
 			expected: true,
 		},
 		{
+			name:     "honored for .localhost host",
+			envValue: envFlagTrue,
+			apiURL:   "https://api.dotenv.localhost",
+			expected: true,
+		},
+		{
+			name:     "ignored for .local host",
+			envValue: envFlagTrue,
+			apiURL:   "https://api.dotenv.local",
+			expected: false,
+		},
+		{
 			name:     "ignored for production host even when set",
 			envValue: "1",
 			apiURL:   "https://api.dotenv.cloud",

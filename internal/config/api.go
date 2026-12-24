@@ -62,7 +62,5 @@ func isLocalAPIHost(rawURL string) bool {
 		return true
 	}
 
-	return strings.HasSuffix(host, ".test") ||
-		strings.HasSuffix(host, ".local") ||
-		strings.HasSuffix(host, ".localhost")
+	return strings.HasSuffix(host, ".test") || strings.HasSuffix(host, ".localhost")
 }
