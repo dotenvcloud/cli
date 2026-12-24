@@ -1,6 +1,10 @@
 version: 2
 project_name: dotenv-cli
 
+git:
+  ignore_tags:
+    - nightly # floating tag moved by nightly.yml
+
 env:
   # Default the telemetry signing secret to empty when not provided, so builds
   # without it still succeed (telemetry is then sent unsigned). CI sets
