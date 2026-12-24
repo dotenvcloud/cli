@@ -121,3 +121,47 @@ jobs:
           dotenv version | tee out.txt
           grep -F "DotEnv CLI ${version} " out.txt
           dotenv --help
+
+  test-rpm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify the RPM package
+        run: |
+          version="${VERSION_INPUT#v}"
+          base="https://github.com/dotenvcloud/cli/releases/download/v${version}"
+          rpm="dotenv-cli_${version}_linux_amd64.rpm"
+          curl -fsSLO "${base}/${rpm}"
+          curl -fsSLO "${base}/checksums.txt"
+          grep -F "  ${rpm}" checksums.txt | sha256sum -c -
+
+      - name: Install the RPM package
+        run: |
+          version="${VERSION_INPUT#v}"
+          docker run --rm -v "$PWD:/pkg:ro" -e version="$version" rockylinux/rockylinux:9 sh -euc '
+            rpm -i "/pkg/dotenv-cli_${version}_linux_amd64.rpm"
+            dotenv version | tee /tmp/out.txt
+            grep -F "DotEnv CLI ${version} " /tmp/out.txt
+            dotenv --help >/dev/null
+          '
+
+  test-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify the APK package
+        run: |
+          version="${VERSION_INPUT#v}"
+          base="https://github.com/dotenvcloud/cli/releases/download/v${version}"
+          apk="dotenv-cli_${version}_linux_amd64.apk"
+          curl -fsSLO "${base}/${apk}"
+          curl -fsSLO "${base}/checksums.txt"
+          grep -F "  ${apk}" checksums.txt | sha256sum -c -
+
+      - name: Install the APK package
+        run: |
+          version="${VERSION_INPUT#v}"
+          docker run --rm -v "$PWD:/pkg:ro" -e version="$version" alpine:3.22 sh -euc '
+            apk add --no-cache --allow-untrusted "/pkg/dotenv-cli_${version}_linux_amd64.apk"
+            dotenv version | tee /tmp/out.txt
+            grep -F "DotEnv CLI ${version} " /tmp/out.txt
+            dotenv --help >/dev/null
+          '
