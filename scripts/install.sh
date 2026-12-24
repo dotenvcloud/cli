@@ -33,6 +33,7 @@ INSTALL_DIR_ROOT="/usr/local/bin"
 INSTALL_DIR_USER="$HOME/.local/bin"
 BINARY_NAME="dotenv"
 DOCS_URL="https://dotenv.cloud/documentation/cli/installation"
+SHADOW_DOCS_URL="https://dotenv.cloud/documentation/cli/troubleshooting#content-dotenv-runs-the-ruby-dotenv-gem"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 MAX_ATTEMPTS=3
 DRY_RUN=0
@@ -218,6 +219,10 @@ verify_checksum() {
     info "Checksum verified"
 }
 
+physical_dir() {
+    (cd "$1" 2>/dev/null && pwd -P) || echo "$1"
+}
+
 # Download and install
 install_dotenv() {
     OS=$(detect_os)
@@ -328,7 +333,15 @@ install_dotenv() {
     fi
 
     # Verify installation
-    if command -v "$BINARY_NAME" >/dev/null 2>&1; then
+    local resolved
+    resolved=$(command -v "$BINARY_NAME" 2>/dev/null || true)
+    if [ -n "$resolved" ] && [ "$OS" != "windows" ] \
+        && [ "$(physical_dir "$(dirname "$resolved")")" != "$(physical_dir "$INSTALL_DIR")" ]; then
+        warn "Installed $INSTALL_DIR/$BINARY_NAME"
+        warn "Another \`dotenv\` ($resolved) comes first on your PATH, so 'dotenv' will not run the DotEnv CLI."
+        warn "Put $INSTALL_DIR before $(dirname "$resolved") in your PATH, or run $INSTALL_DIR/$BINARY_NAME directly."
+        warn "See $SHADOW_DOCS_URL"
+    elif [ -n "$resolved" ]; then
         info "Installation successful!"
         info "Run 'dotenv version' to verify"
     else
