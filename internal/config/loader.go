@@ -98,7 +98,7 @@ func (l *Loader) Save(config *Config) error {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
 
-	lock, err := acquireFileLock(l.path+".lock", 5*time.Second, 30*time.Second)
+	lock, err := acquireFileLock(l.path+".lock", 5*time.Second)
 	if err != nil {
 		return err
 	}
@@ -142,15 +142,20 @@ func (l *Loader) Save(config *Config) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	// Write to temporary file first
-	tmpPath := l.path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+	tmp, err := os.CreateTemp(dir, filepath.Base(l.path)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("failed to write config: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 
-	// Atomic rename
-	if err := os.Rename(tmpPath, l.path); err != nil {
-		os.Remove(tmpPath) // Clean up
+	if err := os.Rename(tmp.Name(), l.path); err != nil {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 

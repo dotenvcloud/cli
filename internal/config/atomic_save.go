@@ -1,44 +1,36 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"time"
 )
 
-// fileLock is a minimal cross-platform advisory lock implemented as a
-// sibling `.lock` file created with O_EXCL. Two CLI processes saving the
-// same config concurrently would otherwise race the atomic-rename step and
-// silently drop one writer's edits.
+// fileLock is an advisory OS lock on a sibling `.lock` file. The kernel
+// releases it when the holding process exits, so a crash never leaves a
+// lock that has to be reclaimed.
 type fileLock struct {
-	path string
+	file *os.File
 }
 
-// acquire blocks until the lock file is created or the timeout fires. Stale
-// locks older than staleAfter are reclaimed so a crashed process can't wedge
-// future runs.
-func acquireFileLock(path string, timeout, staleAfter time.Duration) (*fileLock, error) {
+func acquireFileLock(path string, timeout time.Duration) (*fileLock, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- path is the CLI's own config lock file
+	if err != nil {
+		return nil, fmt.Errorf("failed to open lock %s: %w", path, err)
+	}
+
 	deadline := time.Now().Add(timeout)
 	for {
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-		if err == nil {
-			f.Close()
-			return &fileLock{path: path}, nil
+		locked, err := tryLockFile(f)
+		if err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("failed to lock %s: %w", path, err)
 		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("failed to create lock %s: %w", path, err)
+		if locked {
+			return &fileLock{file: f}, nil
 		}
-
-		// Reclaim stale lock if older than threshold.
-		if info, statErr := os.Stat(path); statErr == nil {
-			if time.Since(info.ModTime()) > staleAfter {
-				_ = os.Remove(path)
-				continue
-			}
-		}
-
 		if time.Now().After(deadline) {
+			_ = f.Close()
 			return nil, fmt.Errorf("timed out waiting for config lock %s", path)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -49,5 +41,6 @@ func (l *fileLock) release() {
 	if l == nil {
 		return
 	}
-	_ = os.Remove(l.path)
+	_ = unlockFile(l.file)
+	_ = l.file.Close()
 }
