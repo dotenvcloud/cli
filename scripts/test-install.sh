@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+#
+# Integration tests for scripts/install.sh against the real latest release.
+# Needs network access. Set COSIGN_BIN_DIR to a directory containing cosign
+# to also exercise signature verification.
+
+set -euo pipefail
+
+SCRIPT="$(cd "$(dirname "$0")" && pwd)/install.sh"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+REAL_CURL="$(command -v curl)"
+BASE_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+failures=0
+
+pass() { echo "PASS: $1"; }
+fail() {
+    echo "FAIL: $1"
+    failures=$((failures + 1))
+}
+
+# A curl wrapper that can tamper with checksums.txt, break the archive URL
+# and record whether an Authorization header was passed. The test token is
+# never sent; a real GITHUB_TOKEN is passed through.
+make_curl_shim() {
+    local dir="$1"
+    mkdir -p "$dir"
+    cat > "$dir/curl" <<EOF
+#!/usr/bin/env bash
+args=()
+out=""
+prev=""
+for a in "\$@"; do
+    if [ "\$prev" = "-H" ] && [[ "\$a" == Authorization:* ]]; then
+        echo auth >> "$dir/auth.log"
+        if [ "\$a" = "Authorization: Bearer test-token" ]; then
+            a="Accept: application/json"
+        fi
+    fi
+    if [ "\${SHIM_BREAK_ARCHIVE:-}" = 1 ] && [[ "\$a" == https://github.com/*.tar.gz ]]; then
+        a="\${a%.tar.gz}.missing.tar.gz"
+    fi
+    [ "\$prev" = "-o" ] && out="\$a"
+    args+=("\$a")
+    prev="\$a"
+done
+"$REAL_CURL" "\${args[@]}"
+status=\$?
+if [ "\${SHIM_TAMPER_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]]; then
+    sed -E 's/^[0-9a-f]/0/' "\$out" > "\$out.tmp" && mv "\$out.tmp" "\$out"
+fi
+exit \$status
+EOF
+    chmod +x "$dir/curl"
+}
+
+make_uname_shim() {
+    local dir="$1" sys="$2" machine="$3"
+    mkdir -p "$dir"
+    cat > "$dir/uname" <<EOF
+#!/usr/bin/env bash
+case "\$1" in
+    -s) echo "$sys" ;;
+    -m) echo "$machine" ;;
+    *) /usr/bin/uname "\$@" ;;
+esac
+EOF
+    chmod +x "$dir/uname"
+}
+
+run_install() {
+    local name="$1" path="$2"
+    shift 2
+    local home="$WORK/$name/home"
+    mkdir -p "$home"
+    set +e
+    HOME="$home" PATH="$path" bash "$SCRIPT" "$@" > "$WORK/$name/out.log" 2>&1
+    echo $? > "$WORK/$name/status"
+    set -e
+}
+
+status_of() { cat "$WORK/$1/status"; }
+log_of() { cat "$WORK/$1/out.log"; }
+
+shim="$WORK/shim"
+make_curl_shim "$shim"
+
+# 1. A clean install verifies the checksum and installs a working binary.
+prefix="$WORK/clean/prefix"
+run_install clean "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of clean)" = 0 ] && "$prefix/bin/dotenv" version | grep -q '^DotEnv CLI '; then
+    pass "clean install"
+else
+    fail "clean install"; log_of clean
+fi
+if log_of clean | grep -q 'Checksum verified'; then pass "checksum reported"; else fail "checksum reported"; log_of clean; fi
+if log_of clean | grep -q 'skipping signature verification'; then
+    pass "missing cosign reported"
+else
+    fail "missing cosign reported"; log_of clean
+fi
+
+# 2. A tampered checksums.txt aborts and installs nothing.
+prefix="$WORK/tampered/prefix"
+SHIM_TAMPER_CHECKSUMS=1 run_install tampered "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] && log_of tampered | grep -qi 'checksum mismatch'; then
+    pass "tampered checksum aborts"
+else
+    fail "tampered checksum aborts"; log_of tampered
+fi
+
+# 3. A missing archive fails with a clear download error.
+prefix="$WORK/missing/prefix"
+SHIM_BREAK_ARCHIVE=1 run_install missing "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of missing)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] && log_of missing | grep -q 'Failed to download'; then
+    pass "missing archive reports a download error"
+else
+    fail "missing archive reports a download error"; log_of missing
+fi
+
+# 4. GITHUB_TOKEN is sent to the GitHub API when set.
+rm -f "$shim/auth.log"
+GITHUB_TOKEN=test-token run_install token "$shim:$BASE_PATH" --dry-run
+if [ "$(status_of token)" = 0 ] && [ -s "$shim/auth.log" ]; then
+    pass "GITHUB_TOKEN sent"
+else
+    fail "GITHUB_TOKEN sent"; log_of token
+fi
+
+# 5. 386 machines resolve the 386 asset.
+make_uname_shim "$WORK/i686" Linux i686
+run_install i686 "$WORK/i686:$shim:$BASE_PATH" --dry-run
+if [ "$(status_of i686)" = 0 ] && log_of i686 | grep -q '_linux_386.tar.gz'; then
+    pass "386 resolves the 386 asset"
+else
+    fail "386 resolves the 386 asset"; log_of i686
+fi
+
+# 6. The footer points at the CLI installation docs.
+if log_of clean | grep -q 'https://dotenv.cloud/documentation/cli/installation'; then
+    pass "documentation link"
+else
+    fail "documentation link"; log_of clean
+fi
+
+# 7. With cosign available, the signature is verified, and tampering fails.
+if [ -n "${COSIGN_BIN_DIR:-}" ]; then
+    prefix="$WORK/signed/prefix"
+    run_install signed "$shim:$COSIGN_BIN_DIR:$BASE_PATH" --prefix "$prefix"
+    if [ "$(status_of signed)" = 0 ] && log_of signed | grep -q 'Signature verified' && [ -x "$prefix/bin/dotenv" ]; then
+        pass "signature verified"
+    else
+        fail "signature verified"; log_of signed
+    fi
+
+    prefix="$WORK/signed-tampered/prefix"
+    SHIM_TAMPER_CHECKSUMS=1 run_install signed-tampered "$shim:$COSIGN_BIN_DIR:$BASE_PATH" --prefix "$prefix"
+    if [ "$(status_of signed-tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ]; then
+        pass "tampered checksums fail signature verification"
+    else
+        fail "tampered checksums fail signature verification"; log_of signed-tampered
+    fi
+else
+    echo "SKIP: cosign cases (COSIGN_BIN_DIR not set)"
+fi
+
+if [ "$failures" -gt 0 ]; then
+    echo "$failures test(s) failed"
+    exit 1
+fi
+echo "All install script tests passed"

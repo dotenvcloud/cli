@@ -35,7 +35,7 @@ brew install dotenvcloud/tap/dotenv-cli
 
 Using curl:
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
 #### Nightly (bleeding-edge `main` HEAD)
@@ -45,7 +45,7 @@ installer accepts `--nightly`. The `nightly` GitHub pre-release is
 rebuilt on every successful CI on `main`.
 
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash -s -- --nightly
+curl -fsSL https://dotenv.cloud/install.sh | bash -s -- --nightly
 ```
 
 Nightly builds are unsigned for Homebrew/Scoop and not published to
