@@ -220,7 +220,7 @@ release:
 
     ### Homebrew
     ```bash
-    brew tap dotenvcloud/dotenv
+    brew tap dotenvcloud/tap
     brew install dotenv-cli
     ```
 

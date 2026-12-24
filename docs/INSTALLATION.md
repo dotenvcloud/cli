@@ -65,8 +65,8 @@ We recommend using your platform's package manager for easy updates.
 ### macOS (Homebrew)
 
 ```bash
-brew tap dotenv/tap
-brew install dotenv
+brew tap dotenvcloud/tap
+brew install dotenv-cli
 ```
 
 ### Linux (APT/Debian/Ubuntu)
@@ -331,8 +331,8 @@ Download the latest binary and replace the existing one.
 
 #### Homebrew
 ```bash
-brew uninstall dotenv
-brew untap dotenv/tap
+brew uninstall dotenv-cli
+brew untap dotenvcloud/tap
 ```
 
 #### APT

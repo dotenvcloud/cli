@@ -20,8 +20,8 @@ Common DotEnv CLI workflows and examples for everyday use.
 
 ```bash
 # Install via Homebrew (macOS)
-brew tap dotenv/tap
-brew install dotenv
+brew tap dotenvcloud/tap
+brew install dotenv-cli
 
 # Initialize configuration
 dotenv init
@@ -131,7 +131,7 @@ cp .dotenv.example .env
 1. **Admin**: Grant access in DotEnv dashboard
 2. **New Member**: Install and setup
    ```bash
-   brew install dotenv
+   brew install dotenvcloud/tap/dotenv-cli
    dotenv init
    dotenv login
    ```
