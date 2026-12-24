@@ -44,6 +44,34 @@ Solutions for common issues with DotEnv CLI.
    curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
 
+### Another dotenv Command Runs Instead
+
+**Problem**: `dotenv version` does not print `DotEnv CLI …`, or fails with an error such as `No such file or directory @ rb_sysopen - .env`. Another program named `dotenv`, usually the one from the Ruby `dotenv` gem, comes earlier in your `PATH`. Homebrew warns about this during install ("executables are shadowed by commands in …").
+
+**Check**:
+```bash
+which -a dotenv
+```
+
+**Solutions**:
+
+1. **Put the DotEnv CLI first in your `PATH`**, for example for Homebrew:
+   ```bash
+   echo 'export PATH="$(brew --prefix)/bin:$PATH"' >> ~/.zshrc
+   source ~/.zshrc
+   ```
+
+2. **Run it by its full path**:
+   ```bash
+   "$(brew --prefix)/bin/dotenv" version
+   ```
+
+3. **Remove the Ruby gem's global executable** if you don't use it:
+   ```bash
+   gem uninstall dotenv
+   ```
+   Ruby projects that depend on the gem can still run it with `bundle exec dotenv`.
+
 ### Permission Denied
 
 **Problem**: `permission denied` when installing

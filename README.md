@@ -33,6 +33,8 @@ Using Homebrew:
 brew install dotenvcloud/tap/dotenv-cli
 ```
 
+If `dotenv version` runs a different program (such as the Ruby `dotenv` gem), see [Another dotenv command runs instead](docs/TROUBLESHOOTING.md#another-dotenv-command-runs-instead).
+
 Using curl:
 ```bash
 curl -fsSL https://dotenv.cloud/install.sh | bash

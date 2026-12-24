@@ -70,6 +70,8 @@ We recommend using your platform's package manager for easy updates.
 brew install dotenvcloud/tap/dotenv-cli
 ```
 
+If `dotenv version` runs a different program (such as the Ruby `dotenv` gem), see [Another dotenv command runs instead](TROUBLESHOOTING.md#another-dotenv-command-runs-instead).
+
 ### Linux (APT/Debian/Ubuntu)
 
 ```bash
