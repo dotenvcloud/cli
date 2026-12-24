@@ -33,6 +33,7 @@ const (
 	releaseProjectName   = "dotenv-cli"
 	releaseChecksumsName = "checksums.txt"
 	releaseBinaryName    = "dotenv"
+	staleBinarySuffix    = ".old"
 	maxChecksumsSize     = 1 << 20
 	maxArchiveSize       = 200 << 20
 )
@@ -40,6 +41,7 @@ const (
 var (
 	githubAPIBase    = "https://api.github.com"
 	updateHTTPClient = &http.Client{Timeout: 5 * time.Minute}
+	updateConfirm    = ui.Confirm
 )
 
 var (
@@ -98,46 +100,53 @@ type ReleaseInfo struct {
 func runUpdate(cmd *cobra.Command, _ []string) error {
 	currentVersion := build.GetInfo().Version
 
+	if exePath, err := currentExecutable(); err == nil {
+		removeStaleBinary(exePath, runtime.GOOS)
+	}
+
 	ui.PrintInfof("Current version: %s", currentVersion)
 
-	// Get latest release info
-	latest, err := getLatestRelease(cmd.Context())
+	release, err := getRelease(cmd.Context(), updateVersion)
 	if err != nil {
 		return fmt.Errorf("failed to check for updates: %w", err)
 	}
 
-	latestVersion := strings.TrimPrefix(latest.TagName, "v")
+	targetVersion := strings.TrimPrefix(release.TagName, "v")
 
-	// Compare versions
 	current, err := semver.NewVersion(currentVersion)
 	if err != nil {
-		// Development version
 		current, _ = semver.NewVersion("0.0.0")
 	}
 
-	latestSemver, err := semver.NewVersion(latestVersion)
+	target, err := semver.NewVersion(targetVersion)
 	if err != nil {
-		return fmt.Errorf("invalid version format: %s", latestVersion)
+		return fmt.Errorf("invalid version format: %s", targetVersion)
 	}
 
-	if !updateForce && !latestSemver.GreaterThan(current) {
+	switch {
+	case updateVersion != "":
+		if !updateForce && target.Equal(current) {
+			ui.PrintSuccessf("You are already on version %s!", targetVersion)
+			return nil
+		}
+		ui.PrintInfof("Requested version: %s", targetVersion)
+	case !updateForce && !target.GreaterThan(current):
 		ui.PrintSuccessf("You are already on the latest version!")
 		return nil
+	default:
+		ui.PrintInfof("New version available: %s", targetVersion)
 	}
-
-	ui.PrintInfof("New version available: %s", latestVersion)
 
 	if updateCheck {
 		fmt.Println("\nRelease notes:")
-		fmt.Println(latest.Body)
+		fmt.Println(release.Body)
 		fmt.Println("\nRun 'dotenv update' to install")
 		return nil
 	}
 
-	// Confirm update
-	if updateVersion == "" && !updateForce {
-		confirm, err := ui.Confirm(
-			fmt.Sprintf("Update to version %s?", latestVersion), true)
+	if !updateForce {
+		confirm, err := updateConfirm(
+			fmt.Sprintf("Update to version %s?", targetVersion), true)
 		if err != nil {
 			return err
 		}
@@ -147,12 +156,15 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	// Download and install
-	return installUpdate(cmd.Context(), latest)
+	return installUpdate(cmd.Context(), release)
 }
 
-func getLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
-	url := githubAPIBase + "/repos/" + releaseRepo + "/releases/latest"
+func getRelease(ctx context.Context, version string) (*ReleaseInfo, error) {
+	path := "/releases/latest"
+	if version != "" {
+		path = "/releases/tags/v" + strings.TrimPrefix(version, "v")
+	}
+	url := githubAPIBase + "/repos/" + releaseRepo + path
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
@@ -179,13 +191,27 @@ func getLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
 	return &release, nil
 }
 
-func installUpdate(ctx context.Context, release *ReleaseInfo) error {
+func currentExecutable() (string, error) {
 	exePath, err := os.Executable()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resolved, evalErr := filepath.EvalSymlinks(exePath); evalErr == nil {
 		exePath = resolved
+	}
+	return exePath, nil
+}
+
+func removeStaleBinary(exePath, goos string) {
+	if goos == platformWindows {
+		_ = os.Remove(exePath + staleBinarySuffix)
+	}
+}
+
+func installUpdate(ctx context.Context, release *ReleaseInfo) error {
+	exePath, err := currentExecutable()
+	if err != nil {
+		return err
 	}
 
 	ui.PrintInfof("Downloading update...")
@@ -367,7 +393,7 @@ func replaceBinary(binary []byte, exePath, goos string) error {
 	}
 
 	if goos == platformWindows {
-		backup := exePath + ".old"
+		backup := exePath + staleBinarySuffix
 		_ = os.Remove(backup)
 		if err := os.Rename(exePath, backup); err != nil {
 			return fmt.Errorf("failed to move current binary aside: %w", err)

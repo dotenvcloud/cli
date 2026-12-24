@@ -109,9 +109,11 @@ func newFakeRelease(t *testing.T, archiveName string, archive []byte, checksum s
 			BrowserDownloadURL string `json:"browser_download_url"`
 		}{Name: name, BrowserDownloadURL: srv.URL + "/download/" + name})
 	}
-	mux.HandleFunc("/repos/dotenvcloud/cli/releases/latest", func(w http.ResponseWriter, _ *http.Request) {
+	serveRelease := func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(release)
-	})
+	}
+	mux.HandleFunc("/repos/dotenvcloud/cli/releases/latest", serveRelease)
+	mux.HandleFunc("/repos/dotenvcloud/cli/releases/tags/"+testReleaseTag, serveRelease)
 	return &fakeRelease{server: srv, release: release}
 }
 
@@ -135,7 +137,7 @@ func TestGetLatestReleaseQueriesDotenvcloudRepo(t *testing.T) {
 	githubAPIBase = fake.server.URL
 	t.Cleanup(func() { githubAPIBase = original })
 
-	release, err := getLatestRelease(t.Context())
+	release, err := getRelease(t.Context(), "")
 	require.NoError(t, err)
 	assert.Equal(t, testReleaseTag, release.TagName)
 }
@@ -209,4 +211,60 @@ func TestInstallReleaseArchiveWithoutBinary(t *testing.T) {
 	got, readErr := os.ReadFile(exePath)
 	require.NoError(t, readErr)
 	assert.Equal(t, testOldBinary, string(got))
+}
+
+func useFakeAPI(t *testing.T, fake *fakeRelease) {
+	t.Helper()
+	original := githubAPIBase
+	githubAPIBase = fake.server.URL
+	t.Cleanup(func() { githubAPIBase = original })
+}
+
+func TestGetReleaseByTagAcceptsVersionWithOrWithoutPrefix(t *testing.T) {
+	archive := tarGzArchive(t, map[string]string{releaseBinaryName: testNewBinary})
+	useFakeAPI(t, newFakeRelease(t, testLinuxArchive, archive, sha256Hex(archive)))
+
+	for _, v := range []string{testReleaseVersion, testReleaseTag} {
+		release, err := getRelease(t.Context(), v)
+		require.NoError(t, err, v)
+		assert.Equal(t, testReleaseTag, release.TagName)
+	}
+
+	_, err := getRelease(t.Context(), "9.9.9")
+	require.Error(t, err)
+}
+
+func TestRunUpdateWithVersionFetchesTagAndConfirms(t *testing.T) {
+	archive := tarGzArchive(t, map[string]string{releaseBinaryName: testNewBinary})
+	useFakeAPI(t, newFakeRelease(t, testLinuxArchive, archive, sha256Hex(archive)))
+
+	var prompted string
+	originalConfirm := updateConfirm
+	updateConfirm = func(message string, _ bool) (bool, error) {
+		prompted = message
+		return false, nil
+	}
+	t.Cleanup(func() {
+		updateConfirm = originalConfirm
+		updateVersion, updateForce, updateCheck = "", false, false
+	})
+	updateVersion, updateForce, updateCheck = testReleaseVersion, false, false
+
+	updateCmd.SetContext(t.Context())
+	require.NoError(t, runUpdate(updateCmd, nil))
+	assert.Contains(t, prompted, testReleaseVersion)
+}
+
+func TestRemoveStaleBinary(t *testing.T) {
+	exePath := fakeExecutable(t, "dotenv.exe")
+	stale := exePath + ".old"
+
+	require.NoError(t, os.WriteFile(stale, []byte(testOldBinary), 0o600))
+	removeStaleBinary(exePath, testGOOS)
+	assert.FileExists(t, stale)
+
+	removeStaleBinary(exePath, platformWindows)
+	assert.NoFileExists(t, stale)
+
+	removeStaleBinary(exePath, platformWindows)
 }
