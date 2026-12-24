@@ -3,7 +3,9 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -202,6 +204,9 @@ func writePullOutput(cmd *cobra.Command, output string) error {
 		return err
 	}
 
+	if err := os.Chmod(path, 0o600); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("failed to restrict permissions on '%s': %w", path, err)
+	}
 	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
 		return fmt.Errorf("failed to write secrets to file '%s': %w", path, err)
 	}

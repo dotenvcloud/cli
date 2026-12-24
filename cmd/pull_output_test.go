@@ -55,6 +55,22 @@ func TestWritePullOutput_BackupIsOwnerOnly(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
 }
 
+func TestWritePullOutput_TightensExistingFileToOwnerOnly(t *testing.T) {
+	if runtime.GOOS == platformWindows {
+		t.Skip("POSIX permissions")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "out.env")
+	require.NoError(t, os.WriteFile(target, []byte("OLD=1\n"), 0o644)) // #nosec G306 -- loose fixture under test
+	setPullOutputForTest(t, target)
+
+	require.NoError(t, writePullOutput(&cobra.Command{}, "NEW=1\n"))
+
+	info, err := os.Stat(target)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
 func setPullOutputForTest(t *testing.T, path string) {
 	t.Helper()
 	prevOutput, prevQuiet := pullOutput, pullQuiet
