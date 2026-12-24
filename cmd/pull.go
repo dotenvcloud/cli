@@ -377,6 +377,15 @@ func parseSecretContent(content, format string) (map[string]string, error) {
 	}
 }
 
+var dockerfileEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`)
+
+func dockerfileEnvValue(key, value string) (string, error) {
+	if strings.ContainsAny(value, "\r\n") {
+		return "", fmt.Errorf("secret %s contains a line break, which a Dockerfile ENV instruction cannot hold", key)
+	}
+	return dockerfileEscaper.Replace(value), nil
+}
+
 func formatSecrets(secrets map[string]string, format string) (string, error) {
 	switch strings.ToLower(format) {
 	case formatENV:
@@ -421,10 +430,10 @@ func formatSecrets(secrets map[string]string, format string) (string, error) {
 
 		var lines []string
 		for _, k := range keys {
-			v := secrets[k]
-			// Escape quotes for Dockerfile
-			escaped := strings.ReplaceAll(v, `"`, `\"`)
-			escaped = strings.ReplaceAll(escaped, `\`, `\\`)
+			escaped, err := dockerfileEnvValue(k, secrets[k])
+			if err != nil {
+				return "", err
+			}
 			lines = append(lines, `ENV `+k+`="`+escaped+`"`)
 		}
 		return strings.Join(lines, "\n") + "\n", nil
