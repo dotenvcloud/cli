@@ -65,8 +65,7 @@ We recommend using your platform's package manager for easy updates.
 ### macOS (Homebrew)
 
 ```bash
-brew tap dotenvcloud/tap
-brew install dotenv-cli
+brew install dotenvcloud/tap/dotenv-cli
 ```
 
 ### Linux (APT/Debian/Ubuntu)

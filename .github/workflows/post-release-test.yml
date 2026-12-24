@@ -1,18 +1,29 @@
 name: Post-Release Test
 
 on:
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release version to test (e.g. 1.6.0 or v1.6.0)'
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to test'
+        description: 'Release version to test (e.g. 1.6.0 or v1.6.0)'
         required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION_INPUT: ${{ inputs.version }}
 
 jobs:
   test-homebrew:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest]
     steps:
@@ -20,19 +31,18 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-          echo "/home/linuxbrew/.linuxbrew/bin" >> $GITHUB_PATH
-      
-      - name: Test Homebrew installation
+          echo "/home/linuxbrew/.linuxbrew/bin" >> "$GITHUB_PATH"
+
+      - name: Install from the tap
         run: |
-          brew tap dotenvcloud/tap
-          brew install dotenv-cli
+          brew install dotenvcloud/tap/dotenv-cli
           dotenv version
           dotenv --help
-      
-      - name: Test basic functionality
+
+      - name: Uninstall
         run: |
-          dotenv status || true
-          dotenv list projects || echo "Not authenticated"
+          brew uninstall dotenv-cli
+          brew untap dotenvcloud/tap
 
   test-scoop:
     runs-on: windows-latest
@@ -50,35 +60,64 @@ jobs:
   test-direct-install:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      - name: Test direct installation
+      - name: Download the install script
         run: |
-          curl -sSL https://dotenv.cloud/install.sh | bash
+          url=https://dotenv.cloud/install.sh
+          if ! curl -fsSL "$url" -o install.sh; then
+            echo "::error::Could not download $url"
+            exit 1
+          fi
+          if [ "$(head -c 2 install.sh)" != '#!' ]; then
+            echo "::error::$url did not return a shell script. First line: $(head -n 1 install.sh | cut -c 1-80)"
+            exit 1
+          fi
+
+      - name: Run the install script
+        run: |
+          bash install.sh
           export PATH="$HOME/.local/bin:$PATH"
           dotenv version
 
-  test-docker:
+  test-docker-hub:
     runs-on: ubuntu-latest
     steps:
-      - name: Test Docker image
+      - name: Run the released image
         run: |
+          version="${VERSION_INPUT#v}"
+          docker run --rm "dotenvcloud/cli:${version}" version | tee out.txt
+          grep -F "DotEnv CLI ${version} " out.txt
           docker run --rm dotenvcloud/cli:latest version
-          docker run --rm ghcr.io/dotenvcloud/cli:latest version
+
+  test-ghcr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run the released image
+        run: |
+          version="${VERSION_INPUT#v}"
+          docker run --rm "ghcr.io/dotenvcloud/cli:${version}" version | tee out.txt
+          grep -F "DotEnv CLI ${version} " out.txt
 
   test-linux-packages:
     runs-on: ubuntu-latest
     steps:
-      - name: Download and test DEB package
+      - name: Download and verify the DEB package
         run: |
-          VERSION=${{ github.event.release.tag_name || github.event.inputs.version }}
-          curl -L -o dotenv.deb \
-            "https://github.com/dotenvcloud/cli/releases/download/${VERSION}/dotenv-cli_${VERSION#v}_linux_amd64.deb"
-          sudo dpkg -i dotenv.deb
-          dotenv version
-      
-      - name: Test package installation
+          version="${VERSION_INPUT#v}"
+          base="https://github.com/dotenvcloud/cli/releases/download/v${version}"
+          deb="dotenv-cli_${version}_linux_amd64.deb"
+          curl -fsSLO "${base}/${deb}"
+          curl -fsSLO "${base}/checksums.txt"
+          grep -F "  ${deb}" checksums.txt | sha256sum -c -
+
+      - name: Install the DEB package
         run: |
+          version="${VERSION_INPUT#v}"
+          sudo dpkg -i "dotenv-cli_${version}_linux_amd64.deb"
           which dotenv
+          dotenv version | tee out.txt
+          grep -F "DotEnv CLI ${version} " out.txt
           dotenv --help
