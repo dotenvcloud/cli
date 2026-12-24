@@ -55,7 +55,11 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 
-		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := validateKeyFlags(cmd); err != nil {
+				return err
+			}
+
 			// Disable color if requested
 			if noColor {
 				color.NoColor = true
@@ -81,6 +85,7 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 
 			// Initialize telemetry if enabled
 			initTelemetry()
+			return nil
 		},
 		// Telemetry tracking happens in Execute() so the actual RunE error
 		// (which PersistentPostRun cannot see — cobra hands us only the cmd
@@ -328,6 +333,12 @@ func resetCommandState() {
 	pushForce = false
 	pushClientKey = ""
 	pushEncrypt = true
+
+	projectClientKey = ""
+	keyCurrentClient = ""
+	keyOldKeys = nil
+	versionClientKey = ""
+	versionOldKeys = nil
 }
 
 // generateAnalyticsID generates a new anonymous analytics ID. A random UUID
