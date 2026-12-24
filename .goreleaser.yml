@@ -89,27 +89,27 @@ snapshot:
   # dependency. Only affects --snapshot (nightly); real releases use v* tags.
   version_template: "0.0.0-nightly-{{ .ShortCommit }}"
 
-brews:
+homebrew_casks:
   - name: dotenv-cli
     repository:
       owner: dotenvcloud
       name: homebrew-tap
       token: "{{ .Env.PUBLISH_APP_TOKEN }}"
-    directory: Formula
     homepage: "https://dotenv.cloud"
     description: "Secure environment variable management CLI"
     license: "MIT"
-    dependencies:
-      - name: ca-certificates
-        type: optional
-    install: |
-      bin.install "dotenv"
-      
-      bash_completion.install "completions/dotenv.bash" => "dotenv"
-      zsh_completion.install "completions/dotenv.zsh" => "_dotenv"
-      fish_completion.install "completions/dotenv.fish"
-    test: |
-      system "#{bin}/dotenv", "version"
+    binaries:
+      - dotenv
+    completions:
+      bash: completions/dotenv.bash
+      zsh: completions/dotenv.zsh
+      fish: completions/dotenv.fish
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/dotenv"]
+          end
     caveats: |
       To use dotenv CLI, you need to authenticate first:
         dotenv login
@@ -169,46 +169,17 @@ snapcrafts:
 # `Dockerfile.goreleaser` (single-stage, COPY prebuilt binary) — NOT
 # the from-source multi-stage `Dockerfile` (which is for
 # docker-publish.yml's rolling main builds).
-dockers:
-  - image_templates:
-      - "dotenvcloud/cli:{{ .Version }}-amd64"
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-amd64"
-    use: buildx
-    build_flag_templates:
-      - "--platform=linux/amd64"
+dockers_v2:
+  - images:
+      - dotenvcloud/cli
+      - ghcr.io/dotenvcloud/cli
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
     dockerfile: Dockerfile.goreleaser
-
-  - image_templates:
-      - "dotenvcloud/cli:{{ .Version }}-arm64"
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-arm64"
-    use: buildx
-    goarch: arm64
-    build_flag_templates:
-      - "--platform=linux/arm64"
-    dockerfile: Dockerfile.goreleaser
-
-docker_manifests:
-  - name_template: "dotenvcloud/cli:{{ .Version }}"
-    image_templates:
-      - "dotenvcloud/cli:{{ .Version }}-amd64"
-      - "dotenvcloud/cli:{{ .Version }}-arm64"
-
-  - name_template: "dotenvcloud/cli:latest"
-    image_templates:
-      - "dotenvcloud/cli:{{ .Version }}-amd64"
-      - "dotenvcloud/cli:{{ .Version }}-arm64"
-    skip_push: "{{ .Prerelease }}"
-
-  - name_template: "ghcr.io/dotenvcloud/cli:{{ .Version }}"
-    image_templates:
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-amd64"
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-arm64"
-
-  - name_template: "ghcr.io/dotenvcloud/cli:latest"
-    image_templates:
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-amd64"
-      - "ghcr.io/dotenvcloud/cli:{{ .Version }}-arm64"
-    skip_push: "{{ .Prerelease }}"
+    platforms:
+      - linux/amd64
+      - linux/arm64
 
 release:
   github:

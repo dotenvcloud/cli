@@ -1,6 +1,6 @@
 # GoReleaser docker build. GoReleaser builds the binary outside Docker
-# and presents a build context that only contains the prebuilt `dotenv`
-# binary, the nFPM packages, and this Dockerfile. No go.mod / go.sum /
+# and presents a build context with the prebuilt `dotenv` binary and nFPM
+# packages under $TARGETPLATFORM/, plus this Dockerfile. No go.mod / go.sum /
 # source tree is available — so this is a single-stage runtime image
 # that just copies the binary in.
 #
@@ -14,7 +14,8 @@ RUN apk add --no-cache ca-certificates
 RUN addgroup -g 1000 -S dotenv && \
     adduser -u 1000 -S dotenv -G dotenv
 
-COPY dotenv /usr/local/bin/dotenv
+ARG TARGETPLATFORM
+COPY $TARGETPLATFORM/dotenv /usr/local/bin/dotenv
 
 RUN mkdir -p /home/dotenv/.config/dotenv && \
     chown -R dotenv:dotenv /home/dotenv
