@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -220,9 +222,8 @@ func backupExistingFile(path string) error {
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	backupPath := path + ".backup"
 	if !pullQuiet {
-		confirm, err := ui.Confirm(fmt.Sprintf("File %s exists. Create backup at %s?", path, backupPath), true)
+		confirm, err := ui.Confirm(fmt.Sprintf("File %s exists. Create a backup first?", path), true)
 		if err != nil {
 			return fmt.Errorf("failed to get user confirmation for backup: %w", err)
 		}
@@ -230,13 +231,41 @@ func backupExistingFile(path string) error {
 			return fmt.Errorf("operation canceled by user")
 		}
 	}
-	if err := copyFile(path, backupPath, 0o600); err != nil {
-		return fmt.Errorf("failed to create backup file '%s': %w", backupPath, err)
+	backupPath, err := writeNewBackup(path)
+	if err != nil {
+		return fmt.Errorf("failed to create backup of '%s': %w", path, err)
 	}
 	if !pullQuiet {
 		ui.PrintInfof("Created backup at %s", backupPath)
 	}
 	return nil
+}
+
+// writeNewBackup copies path to the first free name of path.backup,
+// path.backup.1, path.backup.2, ..., so an earlier backup is never replaced.
+func writeNewBackup(path string) (string, error) {
+	src, err := os.Open(path) // #nosec G304 -- the user's own --output file
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	for i := 0; ; i++ {
+		backupPath := path + ".backup"
+		if i > 0 {
+			backupPath += "." + strconv.Itoa(i)
+		}
+		dst, err := os.OpenFile(backupPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- derived from the user's own --output file
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		_, copyErr := io.Copy(dst, src)
+		closeErr := dst.Close()
+		return backupPath, errors.Join(copyErr, closeErr)
+	}
 }
 
 // processHierarchicalSecrets processes the hierarchical response from the API
