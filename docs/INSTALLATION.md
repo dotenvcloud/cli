@@ -233,7 +233,7 @@ For full `docker run` recipes and container-native CI usage, see
 Or using `go install`:
 
 ```bash
-go install github.com/dotenv/cli@latest
+go install github.com/dotenvcloud/cli/cmd/dotenv@latest
 ```
 
 This installs to `$GOPATH/bin` (usually `~/go/bin`).

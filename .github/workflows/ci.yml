@@ -80,7 +80,7 @@ jobs:
       - name: Build binary
         # Integration tests fork `./bin/dotenv`, so build it first.
         shell: bash
-        run: go build -v -o bin/dotenv .
+        run: go build -v -o bin/dotenv ./cmd/dotenv
 
       - name: Run integration tests
         if: matrix.os == 'ubuntu-latest'
