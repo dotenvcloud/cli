@@ -247,10 +247,23 @@ func installRelease(ctx context.Context, release *ReleaseInfo, goos, goarch, exe
 		return err
 	}
 
+	bundleURL, err := findReleaseAsset(release, releaseBundleName)
+	if err != nil {
+		return err
+	}
+
 	checksums, err := downloadAsset(ctx, checksumsURL, maxChecksumsSize)
 	if err != nil {
 		return err
 	}
+	signature, err := downloadAsset(ctx, bundleURL, maxChecksumsSize)
+	if err != nil {
+		return err
+	}
+	if sigErr := verifyChecksumsSignature(ctx, checksums, signature, release.TagName); sigErr != nil {
+		return sigErr
+	}
+
 	want, err := checksumFor(checksums, archiveName)
 	if err != nil {
 		return err
