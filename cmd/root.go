@@ -243,11 +243,16 @@ func initTelemetry() {
 	analyticsID := cfg.Preferences.AnalyticsID
 	if _, err := uuid.Parse(analyticsID); err != nil {
 		analyticsID = generateAnalyticsID()
-		cfg.Preferences.AnalyticsID = analyticsID
-		// Save config with new analytics ID; failures are non-fatal but should
-		// be surfaced so a misconfigured config dir doesn't silently disable
-		// analytics ID persistence across runs.
-		if err := loader.Save(cfg); err != nil {
+		// Persisting is non-fatal but surfaced, so a misconfigured config dir
+		// doesn't silently disable analytics ID persistence across runs.
+		if err := loader.Update(func(c *config.Config) error {
+			if _, parseErr := uuid.Parse(c.Preferences.AnalyticsID); parseErr == nil {
+				analyticsID = c.Preferences.AnalyticsID
+				return nil
+			}
+			c.Preferences.AnalyticsID = analyticsID
+			return nil
+		}); err != nil {
 			ui.PrintWarningf("failed to persist analytics ID: %v", err)
 		}
 	}
