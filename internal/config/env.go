@@ -7,6 +7,8 @@ import (
 )
 
 // Environment variable names
+const trueValue = "true"
+
 const (
 	// EnvAPIKey is the env var name (not a credential itself).
 	EnvAPIKey        = "DOTENV_API_KEY" //nolint:gosec // env var name, not a credential
@@ -114,7 +116,7 @@ func parseBool(s string) bool {
 	}
 
 	// Check common true values
-	if s == "1" || s == "true" || s == "yes" || s == "on" {
+	if s == "1" || s == trueValue || s == "yes" || s == "on" {
 		return true
 	}
 

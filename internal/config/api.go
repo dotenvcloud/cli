@@ -41,7 +41,7 @@ func GetDefaultAPIURL() string {
 // against a real endpoint (e.g. api.dotenv.cloud) and enabling a
 // man-in-the-middle that would expose bearer tokens and secrets in transit.
 func ShouldSkipTLSVerify() bool {
-	if os.Getenv(EnvTLSSkipVerify) == "" {
+	if os.Getenv(EnvTLSSkipVerify) != trueValue {
 		return false
 	}
 

@@ -387,7 +387,7 @@ Override configuration with environment variables:
 | `DOTENV_DEBUG` | Enable debug mode |
 | `DOTENV_NO_COLOR` | Disable colors |
 | `DOTENV_QUIET` | Suppress output |
-| `DOTENV_TLS_SKIP_VERIFY` | Skip TLS verification |
+| `DOTENV_TLS_SKIP_VERIFY` | Set to `true` to skip TLS verification (local hosts only: localhost, 127.0.0.1, ::1, `*.localhost`, `*.test`) |
 
 ## Command Aliases
 
