@@ -281,3 +281,14 @@ func TestParser_EscapedBackslashBeforeALetterStaysABackslash(t *testing.T) {
 
 	assert.Equal(t, `C:\tools\new\runner`, got["DIR"])
 }
+
+func TestParser_QuotingFollowsDotenvSemantics(t *testing.T) {
+	got, err := NewParser(nil).ParseString(`UNQUOTED=C:\new\tab \"x\"
+SINGLE='a\nb \"q\" C:\new'
+DOUBLE="a\nb\tc \"q\" C:\\new \x"`)
+	require.NoError(t, err)
+
+	assert.Equal(t, `C:\new\tab \"x\"`, got["UNQUOTED"], "unquoted values are literal")
+	assert.Equal(t, `a\nb \"q\" C:\new`, got["SINGLE"], "single-quoted values are literal")
+	assert.Equal(t, "a\nb\tc \"q\" C:\\new \\x", got["DOUBLE"], "double-quoted values decode escapes and keep other sequences")
+}
