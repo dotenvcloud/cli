@@ -53,11 +53,6 @@ contexts:
     metadata:
       user_email: john@acme.com
       organization_id: org_abc123
-      permissions:
-        - secrets:read
-        - secrets:write
-        - projects:manage
-        - teams:read
   
   staging:
     name: staging

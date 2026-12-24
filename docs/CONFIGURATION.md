@@ -30,10 +30,6 @@ contexts:
     metadata:
       user_email: user@example.com
       organization_id: org_123
-      permissions:
-        - secrets:read
-        - secrets:write
-        - projects:read
   
   staging:
     name: staging
@@ -65,7 +61,7 @@ A context represents access to a specific organization. Each context contains:
 - API endpoint URL
 - Encrypted API key
 - Organization identifier
-- Metadata about permissions
+- Metadata about the user and organization
 
 ### Creating Contexts
 
