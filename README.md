@@ -30,8 +30,7 @@
 
 Using Homebrew:
 ```bash
-brew tap dotenvcloud/tap
-brew install dotenv-cli
+brew install dotenvcloud/tap/dotenv-cli
 ```
 
 Using curl:

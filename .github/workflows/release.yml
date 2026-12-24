@@ -114,3 +114,11 @@ jobs:
         run: |
           # Scan Docker images with Trivy
           docker run --rm aquasec/trivy image dotenvcloud/cli:latest
+
+  post-release-test:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/post-release-test.yml
+    with:
+      version: ${{ github.ref_name }}
