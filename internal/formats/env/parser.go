@@ -75,14 +75,14 @@ func (p *Parser) handleMultilineContinuation(line string, lineNum int, result ma
 	if st.quote == "" {
 		return nil
 	}
-	idx := strings.Index(line, st.quote)
+	idx := closingQuote(line, st.quote)
 	if idx < 0 {
 		st.currentValue.WriteString(line)
 		st.currentValue.WriteString("\n")
 		return nil
 	}
 	st.currentValue.WriteString(line[:idx])
-	result[st.currentKey] = p.processValue(st.currentValue.String())
+	result[st.currentKey] = p.processValue(st.currentValue.String(), st.quote)
 	closingQuote := st.quote
 	st.inMultiline = false
 	st.quote = ""
@@ -128,18 +128,31 @@ func (p *Parser) parseAssignment(line string, lineNum int, result map[string]str
 	if p.options.TrimSpace {
 		value = strings.TrimRight(value, " \t")
 	}
-	result[key] = p.processValue(value)
+	result[key] = p.processValue(value, "")
 	return nil
+}
+
+// closingQuote returns the index of the first quote in s that ends a value
+// opened with quote, or -1. Inside double quotes a backslash escapes the next
+// character; single quotes have no escapes.
+func closingQuote(s, quote string) int {
+	for i := 0; i < len(s); i++ {
+		switch {
+		case quote == `"` && s[i] == '\\':
+			i++
+		case s[i] == quote[0]:
+			return i
+		}
+	}
+	return -1
 }
 
 func (p *Parser) handleQuotedValue(key, value string, result map[string]string, st *parseState) {
 	quote := string(value[0])
 	value = value[1:]
-	if idx := strings.LastIndex(value, quote); idx >= 0 {
-		if idx == 0 || value[idx-1] != '\\' {
-			result[key] = p.processValue(value[:idx])
-			return
-		}
+	if idx := closingQuote(value, quote); idx >= 0 {
+		result[key] = p.processValue(value[:idx], quote)
+		return
 	}
 	st.currentKey = key
 	st.currentValue.Reset()
@@ -165,38 +178,50 @@ func (p *Parser) ParseFile(filename string) (map[string]string, error) {
 	return p.Parse(file)
 }
 
-// processValue handles escape sequences and interpolation
-func (p *Parser) processValue(value string) string {
-	// Handle escape sequences
-	value = processEscapes(value)
+// processValue follows dotenv quoting: escape sequences are decoded only in
+// double-quoted values, and single-quoted values are never interpolated.
+func (p *Parser) processValue(value, quote string) string {
+	if quote == `"` {
+		value = processEscapes(value)
+	}
 
-	// Handle variable interpolation if enabled
-	if p.options.ExpandVariables {
+	if p.options.ExpandVariables && quote != "'" {
 		value = p.interpolateVariables(value)
 	}
 
 	return value
 }
 
-// processEscapes handles common escape sequences
+// processEscapes decodes \n, \r, \t, \\ and \" in one pass; any other
+// backslash sequence is kept as written.
 func processEscapes(value string) string {
-	replacements := []struct {
-		from string
-		to   string
-	}{
-		{`\n`, "\n"},
-		{`\r`, "\r"},
-		{`\t`, "\t"},
-		{`\\`, "\\"},
-		{`\"`, "\""},
-		{`\'`, "'"},
+	if !strings.Contains(value, `\`) {
+		return value
 	}
 
-	for _, r := range replacements {
-		value = strings.ReplaceAll(value, r.from, r.to)
+	var b strings.Builder
+	b.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		if value[i] != '\\' || i == len(value)-1 {
+			b.WriteByte(value[i])
+			continue
+		}
+		i++
+		switch value[i] {
+		case 'n':
+			b.WriteByte('\n')
+		case 'r':
+			b.WriteByte('\r')
+		case 't':
+			b.WriteByte('\t')
+		case '\\', '"':
+			b.WriteByte(value[i])
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(value[i])
+		}
 	}
-
-	return value
+	return b.String()
 }
 
 // interpolateVariables expands ${VAR} and $VAR references
@@ -312,7 +337,7 @@ func (p *Parser) ParseExtended(r io.Reader) (*formats.ParseResult, error) {
 			key := strings.TrimSpace(before)
 			value := strings.TrimSpace(after)
 
-			result.Data[key] = p.processValue(value)
+			result.Data[key] = p.processValue(value, `"`)
 			result.Order = append(result.Order, key)
 
 			if lastComment != "" && p.options.PreserveComments {

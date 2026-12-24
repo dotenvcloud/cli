@@ -111,6 +111,7 @@ func (g *Generator) needsQuoting(value string) bool {
 		"(", ")", "[", "]",
 		"{", "}", "*", "?",
 		"!", "~", "\"", "'",
+		"\\",
 	}
 
 	for _, char := range specialChars {
