@@ -31,6 +31,7 @@ make_curl_shim() {
 #!/usr/bin/env bash
 args=()
 out=""
+url=""
 prev=""
 for a in "\$@"; do
     if [ "\$prev" = "-H" ] && [[ "\$a" == Authorization:* ]]; then
@@ -43,6 +44,7 @@ for a in "\$@"; do
         a="\${a%.tar.gz}.missing.tar.gz"
     fi
     [ "\$prev" = "-o" ] && out="\$a"
+    [[ "\$a" == https://* ]] && url="\$a"
     args+=("\$a")
     prev="\$a"
 done
@@ -54,7 +56,10 @@ fi
 "$REAL_CURL" "\${args[@]}"
 status=\$?
 if [ "\${SHIM_TAMPER_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]]; then
-    awk '{ c = substr(\$0, 1, 1); print (c == "0" ? "1" : "0") substr(\$0, 2) }' "\$out" > "\$out.tmp" && mv "\$out.tmp" "\$out"
+    echo "\$url" >> "$dir/tamper-urls.log"
+    awk '{ c = substr(\$0, 1, 1); print (c == "0" ? "1" : "0") substr(\$0, 2) }' "\$out" > "\$out.tmp"
+    awk 'NR == FNR { before[FNR] = \$0; next } \$0 != before[FNR] { print \$2 }' "\$out" "\$out.tmp" >> "$dir/tampered-files.log"
+    mv "\$out.tmp" "\$out"
 fi
 exit \$status
 EOF
@@ -100,6 +105,31 @@ run_install() {
 status_of() { cat "$WORK/$1/status"; }
 log_of() { cat "$WORK/$1/out.log"; }
 
+# Check that the wrapper tampered with the checksums.txt of the tag the
+# installer resolved, and, when given, with the line of that archive.
+tamper_applied() {
+    local name="$1" archive="${2:-}" tag
+    tag=$(log_of "$name" | sed -n 's/.*Resolved tag: \([^ ]*\) .*/\1/p' | head -1)
+    if [ -z "$tag" ] || ! grep -qF "/releases/download/$tag/checksums.txt" "$shim/tamper-urls.log" 2>/dev/null; then
+        echo "tamper not applied: checksums.txt for tag '$tag' was not tampered"
+        return 1
+    fi
+    if [ ! -s "$shim/tampered-files.log" ]; then
+        echo "tamper not applied: no checksums.txt line changed"
+        return 1
+    fi
+    if [ -n "$archive" ] && ! grep -qxF "$archive" "$shim/tampered-files.log"; then
+        echo "tamper not applied: the line for $archive did not change"
+        return 1
+    fi
+}
+
+downloaded_archive() {
+    log_of "$1" | sed -n 's#.*Downloading from .*/\([^/]*\)\.\.\.$#\1#p' | head -1
+}
+
+reset_tamper_logs() { rm -f "$shim/tamper-urls.log" "$shim/tampered-files.log"; }
+
 shim="$WORK/shim"
 make_curl_shim "$shim"
 
@@ -120,8 +150,11 @@ fi
 
 # 2. A tampered checksums.txt aborts and installs nothing.
 prefix="$WORK/tampered/prefix"
+reset_tamper_logs
 SHIM_TAMPER_CHECKSUMS=1 run_install tampered "$shim:$BASE_PATH" --prefix "$prefix"
-if [ "$(status_of tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] && log_of tampered | grep -qi 'checksum mismatch'; then
+if tamper_applied tampered "$(downloaded_archive tampered)" \
+    && [ "$(status_of tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
+    && log_of tampered | grep -qi 'checksum mismatch'; then
     pass "tampered checksum aborts"
 else
     fail "tampered checksum aborts"; log_of tampered
@@ -183,8 +216,10 @@ if [ -n "${COSIGN_BIN_DIR:-}" ]; then
     fi
 
     prefix="$WORK/signed-tampered/prefix"
+    reset_tamper_logs
     SHIM_TAMPER_CHECKSUMS=1 run_install signed-tampered "$shim:$COSIGN_BIN_DIR:$BASE_PATH" --prefix "$prefix"
-    if [ "$(status_of signed-tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
+    if tamper_applied signed-tampered \
+        && [ "$(status_of signed-tampered)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
         && log_of signed-tampered | grep -q 'does not match its signature' \
         && log_of signed-tampered | grep -q 'invalid signature'; then
         pass "tampered checksums fail signature verification"
