@@ -7,10 +7,15 @@
 # and installs it to /usr/local/bin.
 #
 # Usage:
-#   curl -sSL https://dotenv.cloud/install.sh | bash
+#   curl -fsSL https://dotenv.cloud/install.sh | bash
 #   wget -qO- https://dotenv.cloud/install.sh | bash
-#   ./install.sh --dry-run     # CI smoke test, no side effects
-#   ./install.sh --nightly     # Pull bleeding-edge main HEAD build
+#   ./install.sh --dry-run       # CI smoke test, no side effects
+#   ./install.sh --nightly       # Pull bleeding-edge main HEAD build
+#   ./install.sh --prefix DIR    # Install to DIR/bin
+#
+# The archive is verified against the release's checksums.txt. When cosign is
+# installed, checksums.txt is also verified against its Sigstore signature.
+# Set GITHUB_TOKEN to authenticate GitHub API requests.
 #
 
 set -e
@@ -26,9 +31,11 @@ GITHUB_REPO="dotenvcloud/cli"
 INSTALL_DIR_ROOT="/usr/local/bin"
 INSTALL_DIR_USER="$HOME/.local/bin"
 BINARY_NAME="dotenv"
-INSTALL_URL="https://dotenv.cloud/install.sh"
+DOCS_URL="https://dotenv.cloud/documentation/cli/installation"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
 DRY_RUN=0
 NIGHTLY=0
+PREFIX=""
 
 # Helper functions
 info() {
@@ -61,84 +68,148 @@ detect_arch() {
     case "$ARCH" in
         x86_64|amd64) ARCH="amd64" ;;
         arm64|aarch64) ARCH="arm64" ;;
+        i386|i686|x86) ARCH="386" ;;
         *) error "Unsupported architecture: $ARCH" ;;
     esac
     echo "$ARCH"
 }
 
-# Get the latest release version. Captures the HTTP status so callers can
-# distinguish "no releases yet" (404) from "rate-limited" (403) from a
-# real network failure (000) — all of which previously surfaced as the
-# same opaque empty string.
+# GET a GitHub API URL into a file and print the HTTP status, or 000 on a
+# network failure. Sends GITHUB_TOKEN when set to avoid rate limits.
+github_api() {
+    local url="$1" out="$2"
+    local auth=()
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+        auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    fi
+    curl -sS -o "$out" -w '%{http_code}' "${auth[@]}" \
+        -H "Accept: application/vnd.github+json" "$url" 2>/dev/null || echo "000"
+}
+
+api_warning() {
+    case "$1" in
+        404) echo "[WARN] GitHub API: release not found for $GITHUB_REPO" >&2 ;;
+        403|429) echo "[WARN] GitHub API rate-limited (HTTP $1) — retry later or set GITHUB_TOKEN" >&2 ;;
+        000) echo "[WARN] Could not reach api.github.com (network error)" >&2 ;;
+        *) echo "[WARN] GitHub API returned unexpected HTTP $1" >&2 ;;
+    esac
+}
+
+# Print the latest release tag, or nothing on failure.
 get_latest_version() {
     local tmp code
     tmp=$(mktemp)
-    code=$(curl -s -o "$tmp" -w '%{http_code}' \
-        "https://api.github.com/repos/$GITHUB_REPO/releases/latest" \
-        2>/dev/null || echo "000")
-    case "$code" in
-        200)
-            grep '"tag_name":' "$tmp" | sed -E 's/.*"([^"]+)".*/\1/'
-            ;;
-        404)
-            echo "[WARN] GitHub API: no releases yet for $GITHUB_REPO" >&2
-            ;;
-        403)
-            echo "[WARN] GitHub API rate-limited (HTTP 403) — retry later or set GITHUB_TOKEN" >&2
-            ;;
-        000)
-            echo "[WARN] Could not reach api.github.com (network error)" >&2
-            ;;
-        *)
-            echo "[WARN] GitHub API returned unexpected HTTP $code" >&2
-            ;;
-    esac
+    code=$(github_api "https://api.github.com/repos/$GITHUB_REPO/releases/latest" "$tmp")
+    if [ "$code" = "200" ]; then
+        grep '"tag_name":' "$tmp" | head -1 | sed -E 's/.*"([^"]+)".*/\1/'
+    else
+        api_warning "$code"
+    fi
     rm -f "$tmp"
+}
+
+# Print the nightly asset name matching the given suffix, or nothing.
+get_nightly_asset() {
+    local suffix="$1" tmp code
+    tmp=$(mktemp)
+    code=$(github_api "https://api.github.com/repos/$GITHUB_REPO/releases/tags/nightly" "$tmp")
+    if [ "$code" = "200" ]; then
+        grep '"name":' "$tmp" | sed -E 's/.*"name": *"([^"]+)".*/\1/' \
+            | grep -F -- "$suffix" | grep -E -- "${suffix//./\\.}\$" | head -1 || true
+    else
+        api_warning "$code"
+    fi
+    rm -f "$tmp"
+}
+
+download() {
+    local url="$1" out="$2"
+    if ! curl -fsSL --retry 2 -o "$out" "$url"; then
+        error "Failed to download $url"
+    fi
+}
+
+sha256_of() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        error "sha256sum or shasum is required to verify the download"
+    fi
+}
+
+# Verify checksums.txt against its Sigstore bundle when cosign is available.
+verify_signature() {
+    local dir="$1" identity
+    if ! command -v cosign >/dev/null 2>&1; then
+        warn "cosign not found; skipping signature verification of checksums.txt (checksums are still verified)"
+        return 0
+    fi
+    if [ "$NIGHTLY" = "1" ]; then
+        identity="https://github.com/$GITHUB_REPO/.github/workflows/nightly.yml@refs/heads/main"
+    else
+        identity="https://github.com/$GITHUB_REPO/.github/workflows/release.yml@refs/tags/$TAG"
+    fi
+    download "$BASE_URL/checksums.txt.bundle" "$dir/checksums.txt.bundle"
+    if ! cosign verify-blob \
+        --bundle "$dir/checksums.txt.bundle" \
+        --certificate-identity "$identity" \
+        --certificate-oidc-issuer "$OIDC_ISSUER" \
+        "$dir/checksums.txt" >/dev/null 2>&1; then
+        error "Signature verification of checksums.txt failed"
+    fi
+    info "Signature verified"
+}
+
+# Verify the archive against checksums.txt.
+verify_checksum() {
+    local dir="$1" expected actual
+    expected=$(awk -v f="$FILENAME" '$2 == f {print $1}' "$dir/checksums.txt")
+    if [ -z "$expected" ]; then
+        error "No release asset for $OS/$ARCH ($FILENAME is not listed in checksums.txt)"
+    fi
+    actual=$(sha256_of "$dir/$FILENAME")
+    if [ "$actual" != "$expected" ]; then
+        error "Checksum mismatch for $FILENAME (expected $expected, got $actual)"
+    fi
+    info "Checksum verified"
 }
 
 # Download and install
 install_dotenv() {
     OS=$(detect_os)
     ARCH=$(detect_arch)
+    EXT="tar.gz"
+    [ "$OS" = "windows" ] && EXT="zip"
 
     if [ "$NIGHTLY" = "1" ]; then
         # Nightly: rolling pre-release at the `nightly` tag, with
-        # versioned asset names like dotenv-cli_0.1.1-next_linux_amd64.tar.gz.
-        # Resolve the asset URL via the GH API by OS_ARCH suffix rather
-        # than guessing the embedded version string.
-        EXT="tar.gz"
-        [ "$OS" = "windows" ] && EXT="zip"
+        # versioned asset names like dotenv-cli_0.0.0-nightly-abc1234_linux_amd64.tar.gz.
         ASSET_SUFFIX="_${OS}_${ARCH}.${EXT}"
+        TAG="nightly"
 
-        info "Resolving nightly asset URL for $OS/$ARCH..."
-        DOWNLOAD_URL=$(curl -sL "https://api.github.com/repos/$GITHUB_REPO/releases/tags/nightly" \
-            | grep '"browser_download_url"' \
-            | sed -E 's/.*"(https:\/\/[^"]+)".*/\1/' \
-            | grep -E "${ASSET_SUFFIX}$" \
-            | head -1)
+        info "Resolving nightly asset for $OS/$ARCH..."
+        FILENAME=$(get_nightly_asset "$ASSET_SUFFIX")
 
-        if [ -z "$DOWNLOAD_URL" ]; then
+        if [ -z "$FILENAME" ]; then
             if [ "$DRY_RUN" = "1" ]; then
-                warn "Could not resolve nightly asset URL; using placeholder for dry-run"
-                DOWNLOAD_URL="https://github.com/$GITHUB_REPO/releases/download/nightly/<asset>"
+                warn "Could not resolve nightly asset; using placeholder for dry-run"
                 FILENAME="<asset>${ASSET_SUFFIX}"
             else
                 error "Failed to find a nightly asset for $OS/$ARCH (suffix: $ASSET_SUFFIX)"
             fi
-        else
-            FILENAME=$(basename "$DOWNLOAD_URL")
         fi
 
-        VERSION="nightly"
         info "Resolved tag: nightly (rolling main HEAD)"
         info "Installing DotEnv CLI nightly for $OS/$ARCH..."
     else
-        VERSION=$(get_latest_version)
+        TAG=$(get_latest_version)
 
-        if [ -z "$VERSION" ]; then
+        if [ -z "$TAG" ]; then
             if [ "$DRY_RUN" = "1" ]; then
                 warn "Could not determine latest version; using placeholder for dry-run"
-                VERSION="v0.0.0"
+                TAG="v0.0.0"
                 RESOLVED_TAG="placeholder"
             else
                 error "Failed to get latest version"
@@ -147,73 +218,72 @@ install_dotenv() {
             RESOLVED_TAG="real"
         fi
 
-        info "Resolved tag: $VERSION ($RESOLVED_TAG)"
-        info "Installing DotEnv CLI $VERSION for $OS/$ARCH..."
+        info "Resolved tag: $TAG ($RESOLVED_TAG)"
+        info "Installing DotEnv CLI $TAG for $OS/$ARCH..."
 
-        # Construct download URL
-        FILENAME="dotenv-cli_${VERSION#v}_${OS}_${ARCH}"
-        if [ "$OS" = "windows" ]; then
-            FILENAME="${FILENAME}.zip"
-        else
-            FILENAME="${FILENAME}.tar.gz"
-        fi
+        FILENAME="dotenv-cli_${TAG#v}_${OS}_${ARCH}.${EXT}"
+    fi
 
-        DOWNLOAD_URL="https://github.com/$GITHUB_REPO/releases/download/$VERSION/$FILENAME"
+    BASE_URL="https://github.com/$GITHUB_REPO/releases/download/$TAG"
+    DOWNLOAD_URL="$BASE_URL/$FILENAME"
+
+    if [ -n "$PREFIX" ]; then
+        INSTALL_DIR="$PREFIX/bin"
+    elif [ -w "$INSTALL_DIR_ROOT" ]; then
+        INSTALL_DIR="$INSTALL_DIR_ROOT"
+    else
+        INSTALL_DIR="$INSTALL_DIR_USER"
     fi
 
     if [ "$DRY_RUN" = "1" ]; then
         info "Dry-run: would download $DOWNLOAD_URL"
-        info "Dry-run: would install to $INSTALL_DIR_ROOT if writable, else $INSTALL_DIR_USER"
+        info "Dry-run: would verify it against $BASE_URL/checksums.txt"
+        info "Dry-run: would install to $INSTALL_DIR"
         info "Dry-run: skipping download and install"
         return 0
     fi
 
-    # Create temporary directory
     TMP_DIR=$(mktemp -d)
-    trap "rm -rf $TMP_DIR" EXIT
+    trap 'rm -rf "$TMP_DIR"' EXIT
 
-    # Download binary
+    info "Downloading checksums..."
+    download "$BASE_URL/checksums.txt" "$TMP_DIR/checksums.txt"
+    verify_signature "$TMP_DIR"
+
     info "Downloading from $DOWNLOAD_URL..."
-    if ! curl -sL "$DOWNLOAD_URL" -o "$TMP_DIR/$FILENAME"; then
-        error "Failed to download binary"
-    fi
-    
+    download "$DOWNLOAD_URL" "$TMP_DIR/$FILENAME"
+    verify_checksum "$TMP_DIR"
+
     # Extract binary
     cd "$TMP_DIR"
     if [ "$OS" = "windows" ]; then
-        unzip -q "$FILENAME"
+        unzip -q "$FILENAME" || error "Failed to extract $FILENAME"
     else
-        tar -xzf "$FILENAME"
+        tar -xzf "$FILENAME" || error "Failed to extract $FILENAME"
     fi
-    
+
     # Check if binary exists
     if [ ! -f "$BINARY_NAME" ] && [ ! -f "${BINARY_NAME}.exe" ]; then
         error "Binary not found in archive"
     fi
-    
+
     # Install binary
     if [ "$OS" = "windows" ]; then
         warn "Please move ${BINARY_NAME}.exe to a directory in your PATH"
     else
-        # Determine installation directory
-        if [ -w "$INSTALL_DIR_ROOT" ]; then
-            INSTALL_DIR="$INSTALL_DIR_ROOT"
-        else
-            INSTALL_DIR="$INSTALL_DIR_USER"
-            # Create user bin directory if it doesn't exist
-            mkdir -p "$INSTALL_DIR"
-        fi
-        
+        mkdir -p "$INSTALL_DIR" 2>/dev/null || true
+
         info "Installing to $INSTALL_DIR..."
         if [ -w "$INSTALL_DIR" ]; then
             mv "$BINARY_NAME" "$INSTALL_DIR/"
         else
             info "Requesting sudo access to install to $INSTALL_DIR..."
+            sudo mkdir -p "$INSTALL_DIR"
             sudo mv "$BINARY_NAME" "$INSTALL_DIR/"
         fi
-        chmod +x "$INSTALL_DIR/$BINARY_NAME"
+        chmod +x "$INSTALL_DIR/$BINARY_NAME" 2>/dev/null || sudo chmod +x "$INSTALL_DIR/$BINARY_NAME"
     fi
-    
+
     # Verify installation
     if command -v "$BINARY_NAME" >/dev/null 2>&1; then
         info "Installation successful!"
@@ -221,15 +291,13 @@ install_dotenv() {
     else
         warn "Installation completed but 'dotenv' command not found in PATH"
         warn "You may need to add $INSTALL_DIR to your PATH"
-        if [ "$INSTALL_DIR" = "$INSTALL_DIR_USER" ]; then
-            echo
-            info "To add to PATH, run:"
-            info "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> ~/.bashrc"
-            info "  source ~/.bashrc"
-            info "Or for zsh:"
-            info "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> ~/.zshrc"
-            info "  source ~/.zshrc"
-        fi
+        echo
+        info "To add to PATH, run:"
+        info "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> ~/.bashrc"
+        info "  source ~/.bashrc"
+        info "Or for zsh:"
+        info "  echo 'export PATH=\"$INSTALL_DIR:\$PATH\"' >> ~/.zshrc"
+        info "  source ~/.zshrc"
     fi
 }
 
@@ -246,8 +314,17 @@ main() {
                 NIGHTLY=1
                 shift
                 ;;
+            --prefix)
+                [ $# -ge 2 ] || error "--prefix requires a directory"
+                PREFIX="$2"
+                shift 2
+                ;;
+            --prefix=*)
+                PREFIX="${1#--prefix=}"
+                shift
+                ;;
             -h|--help)
-                echo "Usage: install.sh [--dry-run] [--nightly] [-h|--help]"
+                echo "Usage: install.sh [--dry-run] [--nightly] [--prefix DIR] [-h|--help]"
                 exit 0
                 ;;
             *)
@@ -284,7 +361,7 @@ main() {
     echo "  2. Run 'dotenv login' to authenticate"
     echo "  3. Run 'dotenv pull <project>' to pull your secrets"
     echo
-    echo "For more information, visit: https://dotenv.cloud/docs/cli"
+    echo "For more information, visit: $DOCS_URL"
 }
 
 main "$@"

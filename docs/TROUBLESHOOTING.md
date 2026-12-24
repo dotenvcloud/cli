@@ -41,7 +41,7 @@ Solutions for common issues with DotEnv CLI.
 
 3. **Reinstall**:
    ```bash
-   curl -sSL https://dotenv.cloud/install.sh | bash
+   curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
 
 ### Permission Denied
@@ -52,12 +52,12 @@ Solutions for common issues with DotEnv CLI.
 
 1. **Use sudo**:
    ```bash
-   curl -sSL https://dotenv.cloud/install.sh | sudo bash
+   curl -fsSL https://dotenv.cloud/install.sh | sudo bash
    ```
 
 2. **Install to user directory**:
    ```bash
-   curl -sSL https://dotenv.cloud/install.sh | bash -s -- --prefix=$HOME/.local
+   curl -fsSL https://dotenv.cloud/install.sh | bash -s -- --prefix=$HOME/.local
    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
    ```
 
@@ -510,7 +510,7 @@ Include:
 ```bash
 # Complete reset
 rm -rf ~/.dotenv
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 dotenv init
 dotenv login
 ```

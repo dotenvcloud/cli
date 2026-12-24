@@ -28,15 +28,17 @@ The CLI publishes two install channels.
 Tagged releases (`v0.1.0`, `v0.2.0`, …). Published by `release.yml` on every `v*` tag push. Available via every install method below — Homebrew, Scoop, deb/rpm/apk, Docker (`:v0.1.0`, `:latest`), and the install script's default behavior.
 
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
+
+The script verifies the download against the release's `checksums.txt` and, when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, the Sigstore signature of `checksums.txt`. Use `--prefix DIR` to install into `DIR/bin`, and set `GITHUB_TOKEN` if GitHub API requests are rate-limited.
 
 ### Nightly (bleeding-edge `main` HEAD)
 
 For staging/dev environments that want the latest unreleased commits. A single `nightly` GitHub pre-release is **rebuilt on every successful CI on `main`** and pinned to that commit's SHA. Replaces the previous nightly in place — no Release-page churn.
 
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash -s -- --nightly
+curl -fsSL https://dotenv.cloud/install.sh | bash -s -- --nightly
 ```
 
 Direct asset URL pattern (versioned filename — the installer's `--nightly` flag handles the lookup for you):
@@ -99,7 +101,7 @@ scoop install dotenv
 #### Using the Install Script
 
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
 This script will:
@@ -129,7 +131,7 @@ This script will:
 #### Using the Install Script
 
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
 #### Manual Installation
@@ -366,10 +368,10 @@ If you get permission errors:
 
 ```bash
 # Option 1: Use sudo
-curl -sSL https://dotenv.cloud/install.sh | sudo bash
+curl -fsSL https://dotenv.cloud/install.sh | sudo bash
 
 # Option 2: Install to user directory
-curl -sSL https://dotenv.cloud/install.sh | bash -s -- --prefix=$HOME/.local
+curl -fsSL https://dotenv.cloud/install.sh | bash -s -- --prefix=$HOME/.local
 ```
 
 Then add to PATH:
@@ -393,7 +395,7 @@ If behind a corporate proxy:
 ```bash
 export HTTP_PROXY=http://proxy.company.com:8080
 export HTTPS_PROXY=http://proxy.company.com:8080
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
 ### Architecture Mismatch

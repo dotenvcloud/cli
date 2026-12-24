@@ -231,12 +231,12 @@ release:
 
     ### Direct Download
     ```bash
-    curl -sSL https://dotenv.cloud/install.sh | bash
+    curl -fsSL https://dotenv.cloud/install.sh | bash
     ```
 
     ### Nightly (bleeding-edge main HEAD)
     ```bash
-    curl -sSL https://dotenv.cloud/install.sh | bash -s -- --nightly
+    curl -fsSL https://dotenv.cloud/install.sh | bash -s -- --nightly
     ```
     Tracks rolling `main` HEAD. See [docs/INSTALLATION.md](https://github.com/dotenvcloud/cli/blob/main/docs/INSTALLATION.md#release-channels).
 

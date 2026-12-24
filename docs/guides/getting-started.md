@@ -28,7 +28,7 @@ Before you begin, ensure you have:
 
 **macOS/Linux:**
 ```bash
-curl -sSL https://dotenv.cloud/install.sh | bash
+curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
 **Windows (PowerShell as Administrator):**

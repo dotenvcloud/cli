@@ -226,3 +226,30 @@ jobs:
 
       - name: Verify version injection
         run: ./bin/dotenv-linux-amd64 version
+
+  install-script:
+    name: Install script (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Shellcheck
+        if: matrix.os == 'ubuntu-latest'
+        run: shellcheck scripts/install.sh scripts/test-install.sh
+
+      - name: Test without cosign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/test-install.sh
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Test with cosign
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: COSIGN_BIN_DIR="$(dirname "$(command -v cosign)")" ./scripts/test-install.sh
