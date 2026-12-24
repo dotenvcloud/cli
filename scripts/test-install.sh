@@ -54,7 +54,7 @@ fi
 "$REAL_CURL" "\${args[@]}"
 status=\$?
 if [ "\${SHIM_TAMPER_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]]; then
-    sed -E 's/^[0-9a-f]/0/' "\$out" > "\$out.tmp" && mv "\$out.tmp" "\$out"
+    awk '{ c = substr(\$0, 1, 1); print (c == "0" ? "1" : "0") substr(\$0, 2) }' "\$out" > "\$out.tmp" && mv "\$out.tmp" "\$out"
 fi
 exit \$status
 EOF
