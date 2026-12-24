@@ -3,6 +3,8 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
@@ -45,7 +47,7 @@ func HandleAPIError(err error) error {
 	case errors.As(err, &rateLimited):
 		return fmt.Errorf("rate limit exceeded. Please wait %d seconds before trying again", rateLimited.RetryAfter)
 	case errors.As(err, &validation):
-		return fmt.Errorf("validation error: %v", validation.Errors)
+		return handleValidationError(validation)
 	}
 
 	return err
@@ -72,6 +74,14 @@ func handleNotFoundError(err *dotenv.ErrNotFound) error {
 		}
 		return fmt.Errorf("%s not found", err.Resource)
 	}
+}
+
+func handleValidationError(err *dotenv.ErrValidation) error {
+	fields := make([]string, 0, len(err.Errors))
+	for _, field := range slices.Sorted(maps.Keys(err.Errors)) {
+		fields = append(fields, field+": "+err.Errors[field])
+	}
+	return fmt.Errorf("validation failed: %s", strings.Join(fields, "; "))
 }
 
 func handleUnauthorizedError(account *config.Account) error {
