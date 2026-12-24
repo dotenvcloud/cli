@@ -3,7 +3,9 @@ package yaml
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -118,41 +120,19 @@ func (h *Handler) GenerateString(data map[string]string) (string, error) {
 	return strings.TrimSpace(buf.String()), nil
 }
 
-// convertValue converts string values to appropriate YAML types
+// convertValue returns an int, float or bool only when that YAML scalar
+// reads back as exactly the same string; everything else stays a string.
 func (h *Handler) convertValue(value string) any {
-	// Preserve multiline strings
-	if strings.Contains(value, "\n") {
-		return value
+	if i, err := strconv.ParseInt(value, 10, 64); err == nil && strconv.FormatInt(i, 10) == value {
+		return i
 	}
-
-	// Try to parse as number
-	if strings.TrimSpace(value) == value {
-		// Integer
-		if n, err := fmt.Sscanf(value, "%d", new(int64)); err == nil && n == 1 {
-			var i int64
-			if _, err := fmt.Sscanf(value, "%d", &i); err == nil {
-				return i
-			}
-		}
-
-		// Float
-		if n, err := fmt.Sscanf(value, "%g", new(float64)); err == nil && n == 1 {
-			var f float64
-			if _, err := fmt.Sscanf(value, "%g", &f); err == nil {
-				return f
-			}
-		}
-
-		// Boolean
-		lower := strings.ToLower(value)
-		if lower == "true" || lower == "yes" || lower == "on" {
-			return true
-		}
-		if lower == "false" || lower == "no" || lower == "off" {
-			return false
-		}
+	if f, err := strconv.ParseFloat(value, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) &&
+		strconv.FormatFloat(f, 'g', -1, 64) == value {
+		return f
 	}
-
+	if b, err := strconv.ParseBool(value); err == nil && strconv.FormatBool(b) == value {
+		return b
+	}
 	return value
 }
 
