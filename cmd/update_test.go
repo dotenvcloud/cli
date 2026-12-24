@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,9 +156,11 @@ func TestInstallReleaseReplacesBinaryFromTarGz(t *testing.T) {
 	got, err := os.ReadFile(exePath)
 	require.NoError(t, err)
 	assert.Equal(t, testNewBinary, string(got))
-	info, err := os.Stat(exePath)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	if runtime.GOOS != platformWindows {
+		info, err := os.Stat(exePath)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	}
 }
 
 func TestInstallReleaseExtractsExeFromZip(t *testing.T) {
