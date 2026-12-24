@@ -16,6 +16,10 @@ import (
 // ErrClientManagedKey indicates that the project uses client-managed encryption
 var ErrClientManagedKey = errors.New("project uses client-managed encryption")
 
+var errOrgListNeedsOAuth = errors.New(
+	"API key authentication only shows the organization tied to the key. Use OAuth for listing all organizations",
+)
+
 // HandleAPIError provides user-friendly error messages with suggested actions.
 // It recognizes SDK errors anywhere in err's chain.
 func HandleAPIError(err error) error {
@@ -36,6 +40,8 @@ func HandleAPIError(err error) error {
 		forbidden    *dotenv.ErrForbidden
 		rateLimited  *dotenv.ErrRateLimited
 		validation   *dotenv.ErrValidation
+		planLimit    *dotenv.ErrPlanLimitExceeded
+		overdue      *dotenv.ErrPaymentOverdue
 	)
 	switch {
 	case errors.As(err, &notFound):
@@ -48,6 +54,10 @@ func HandleAPIError(err error) error {
 		return fmt.Errorf("rate limit exceeded. Please wait %d seconds before trying again", rateLimited.RetryAfter)
 	case errors.As(err, &validation):
 		return handleValidationError(validation)
+	case errors.As(err, &planLimit):
+		return handlePlanLimitError(planLimit)
+	case errors.As(err, &overdue):
+		return handlePaymentOverdueError(overdue)
 	}
 
 	return err
@@ -100,14 +110,49 @@ func handleForbiddenError(err *dotenv.ErrForbidden, account *config.Account) err
 		who = "your account"
 	}
 
+	permission := "permission"
+	if err.RequiredPermission != "" {
+		permission = fmt.Sprintf("the '%s' permission", err.RequiredPermission)
+	}
+
 	switch {
 	case err.Resource != "" && err.ID != "":
-		return fmt.Errorf("access denied: %s lacks permission to access %s '%s'", who, err.Resource, err.ID)
+		return fmt.Errorf("access denied: %s lacks %s to access %s '%s'", who, permission, err.Resource, err.ID)
 	case err.Resource != "":
-		return fmt.Errorf("access denied: %s lacks permission to access %s", who, err.Resource)
+		return fmt.Errorf("access denied: %s lacks %s to access %s", who, permission, err.Resource)
 	default:
-		return fmt.Errorf("access denied: %s lacks permission for this request", who)
+		return fmt.Errorf("access denied: %s lacks %s for this request", who, permission)
 	}
+}
+
+func handleOrgListError(err error) error {
+	if forbidden, ok := errors.AsType[*dotenv.ErrForbidden](err); ok {
+		return orgListForbiddenError(forbidden, accountForErrorContext())
+	}
+	return HandleAPIError(err)
+}
+
+func orgListForbiddenError(err *dotenv.ErrForbidden, account *config.Account) error {
+	if err.RequiredPermission == "" && (account == nil || !account.IsOAuth()) {
+		return errOrgListNeedsOAuth
+	}
+	return handleForbiddenError(err, account)
+}
+
+func handlePaymentOverdueError(err *dotenv.ErrPaymentOverdue) error {
+	msg := "payment overdue: " + err.Error()
+	if err.PayURL != "" {
+		msg += "\nPay the overdue invoice: " + err.PayURL
+	}
+	return errors.New(msg)
+}
+
+func handlePlanLimitError(err *dotenv.ErrPlanLimitExceeded) error {
+	msg := "plan limit exceeded: " + err.Error()
+	if err.UpgradeURL != "" && !strings.Contains(msg, err.UpgradeURL) {
+		msg += "\nUpgrade: " + err.UpgradeURL
+	}
+	return errors.New(msg)
 }
 
 // ShowErrorWithHelp displays an error with helpful suggestions
