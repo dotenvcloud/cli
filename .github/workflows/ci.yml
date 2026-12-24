@@ -121,6 +121,9 @@ jobs:
         # golangci-lint typecheck needs modules present.
         run: go mod download
 
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
       - name: Install golangci-lint
         # Built with the same Go that runs the lint, so the config's
         # targeted Go version is never higher than the linter's own.
@@ -182,7 +185,7 @@ jobs:
           retention-days: 30
 
       - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
       - name: Run govulncheck
         run: govulncheck ./...
