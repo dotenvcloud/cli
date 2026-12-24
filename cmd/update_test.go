@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -30,6 +31,7 @@ const (
 	testLinuxArchive   = "dotenv-cli_1.2.3_linux_amd64.tar.gz"
 	testWindowsArchive = "dotenv-cli_1.2.3_windows_amd64.zip"
 	testLicense        = "LICENSE"
+	testBundle         = "signature-bundle"
 )
 
 func TestReleaseArchiveName(t *testing.T) {
@@ -84,8 +86,13 @@ func zipArchive(t *testing.T, files map[string]string) []byte {
 }
 
 type fakeRelease struct {
-	server  *httptest.Server
-	release *ReleaseInfo
+	server        *httptest.Server
+	release       *ReleaseInfo
+	checksums     string
+	verifiedSums  []byte
+	verifiedBlob  []byte
+	verifiedTag   string
+	verifierError error
 }
 
 func newFakeRelease(t *testing.T, archiveName string, archive []byte, checksum string) *fakeRelease {
@@ -100,11 +107,14 @@ func newFakeRelease(t *testing.T, archiveName string, archive []byte, checksum s
 	mux.HandleFunc("/download/checksums.txt", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(checksums))
 	})
+	mux.HandleFunc("/download/checksums.txt.bundle", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(testBundle))
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	release := &ReleaseInfo{TagName: testReleaseTag}
-	for _, name := range []string{other, archiveName, "checksums.txt"} {
+	for _, name := range []string{other, archiveName, "checksums.txt", "checksums.txt.bundle"} {
 		release.Assets = append(release.Assets, struct {
 			Name               string `json:"name"`
 			BrowserDownloadURL string `json:"browser_download_url"`
@@ -115,7 +125,15 @@ func newFakeRelease(t *testing.T, archiveName string, archive []byte, checksum s
 	}
 	mux.HandleFunc("/repos/dotenvcloud/cli/releases/latest", serveRelease)
 	mux.HandleFunc("/repos/dotenvcloud/cli/releases/tags/"+testReleaseTag, serveRelease)
-	return &fakeRelease{server: srv, release: release}
+
+	fake := &fakeRelease{server: srv, release: release, checksums: checksums}
+	original := verifyChecksumsSignature
+	verifyChecksumsSignature = func(_ context.Context, sums, blob []byte, tag string) error {
+		fake.verifiedSums, fake.verifiedBlob, fake.verifiedTag = sums, blob, tag
+		return fake.verifierError
+	}
+	t.Cleanup(func() { verifyChecksumsSignature = original })
+	return fake
 }
 
 func sha256Hex(b []byte) string {
