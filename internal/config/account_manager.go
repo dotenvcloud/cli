@@ -52,6 +52,10 @@ func NewAccountManager(configPath string) (*AccountManager, error) {
 
 // Create creates a new account
 func (am *AccountManager) Create(name, apiURL, authType string) error {
+	return am.create(name, apiURL, authType, nil)
+}
+
+func (am *AccountManager) create(name, apiURL, authType string, updates map[string]any) error {
 	if name == "" {
 		return fmt.Errorf("account name cannot be empty")
 	}
@@ -64,37 +68,47 @@ func (am *AccountManager) Create(name, apiURL, authType string) error {
 		apiURL = constants.LegacyAPIURL
 	}
 
-	// Check if account already exists
-	if _, exists := am.config.Accounts[name]; exists {
-		return fmt.Errorf("account name already exists: %s", name)
-	}
+	return am.mutate(func(cfg *Config) error {
+		if _, exists := cfg.Accounts[name]; exists {
+			return fmt.Errorf("account name already exists: %s", name)
+		}
 
-	// Create new account
-	account := &Account{
-		Name:      name,
-		AuthType:  authType,
-		APIURL:    apiURL,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
-		LastUsed:  time.Now(),
-	}
+		account := &Account{
+			Name:      name,
+			AuthType:  authType,
+			APIURL:    apiURL,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+			LastUsed:  time.Now(),
+		}
+		for key, value := range updates {
+			applyAccountUpdate(account, key, value)
+		}
 
-	// Add to config
-	if err := am.config.AddAccount(name, account); err != nil {
+		return cfg.AddAccount(name, account)
+	})
+}
+
+// mutate applies change to the configuration on disk under the config lock
+// and keeps the result as this manager's view.
+func (am *AccountManager) mutate(change func(*Config) error) error {
+	var updated *Config
+	err := am.loader.Update(func(cfg *Config) error {
+		if err := change(cfg); err != nil {
+			return err
+		}
+		updated = cfg
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-
-	// Save config
-	return am.loader.Save(am.config)
+	am.config = updated
+	return nil
 }
 
 // CreateWithAPIKey creates a new API key account
 func (am *AccountManager) CreateWithAPIKey(name, apiURL, apiKey string, orgInfo *OrgInfo) error {
-	if err := am.Create(name, apiURL, constants.AuthTypeAPIKey); err != nil {
-		return err
-	}
-
-	// Update with API key and organization
 	updates := map[string]any{
 		accountFieldAuth: AuthData{
 			APIKey: apiKey,
@@ -103,16 +117,11 @@ func (am *AccountManager) CreateWithAPIKey(name, apiURL, apiKey string, orgInfo 
 		accountFieldOrganizationFetchedAt: time.Now(),
 	}
 
-	return am.Update(name, updates)
+	return am.create(name, apiURL, constants.AuthTypeAPIKey, updates)
 }
 
 // CreateWithOAuth creates a new OAuth account
 func (am *AccountManager) CreateWithOAuth(name, apiURL string, tokens TokenResponse, orgs []OrgInfo, selectedOrgULID string) error {
-	if err := am.Create(name, apiURL, constants.AuthTypeOAuth); err != nil {
-		return err
-	}
-
-	// Update with OAuth data
 	updates := map[string]any{
 		accountFieldAuth: AuthData{
 			AccessToken:           tokens.AccessToken,
@@ -126,25 +135,27 @@ func (am *AccountManager) CreateWithOAuth(name, apiURL string, tokens TokenRespo
 		accountFieldOrganizationsFetchedAt: time.Now(),
 	}
 
-	return am.Update(name, updates)
+	return am.create(name, apiURL, constants.AuthTypeOAuth, updates)
 }
 
 // Update updates an existing account
 func (am *AccountManager) Update(name string, updates map[string]any) error {
-	account, exists := am.config.Accounts[name]
-	if !exists {
-		return fmt.Errorf("account '%s' not found", name)
-	}
+	return am.mutate(func(cfg *Config) error {
+		account, exists := cfg.Accounts[name]
+		if !exists {
+			return fmt.Errorf("account '%s' not found", name)
+		}
 
-	for key, value := range updates {
-		applyAccountUpdate(&account, key, value)
-	}
+		for key, value := range updates {
+			applyAccountUpdate(&account, key, value)
+		}
 
-	account.UpdatedAt = time.Now()
-	account.LastUsed = time.Now()
+		account.UpdatedAt = time.Now()
+		account.LastUsed = time.Now()
 
-	am.config.Accounts[name] = account
-	return am.loader.Save(am.config)
+		cfg.Accounts[name] = account
+		return nil
+	})
 }
 
 func applyAccountUpdate(account *Account, key string, value any) {
@@ -212,17 +223,16 @@ func applyTimeField(account *Account, key string, value any) {
 
 // Use sets an account as the current active account
 func (am *AccountManager) Use(name string) error {
-	if err := am.config.SetCurrentAccount(name); err != nil {
-		return err
-	}
+	return am.mutate(func(cfg *Config) error {
+		if err := cfg.SetCurrentAccount(name); err != nil {
+			return err
+		}
 
-	// Update last used
-	if account, exists := am.config.Accounts[name]; exists {
+		account := cfg.Accounts[name]
 		account.LastUsed = time.Now()
-		am.config.Accounts[name] = account
-	}
-
-	return am.loader.Save(am.config)
+		cfg.Accounts[name] = account
+		return nil
+	})
 }
 
 // List returns all account names
@@ -246,18 +256,16 @@ func (am *AccountManager) GetCurrent() (*Account, error) {
 
 // Remove removes an account
 func (am *AccountManager) Remove(name string) error {
-	if err := am.config.RemoveAccount(name); err != nil {
-		return err
-	}
-	return am.loader.Save(am.config)
+	return am.mutate(func(cfg *Config) error {
+		return cfg.RemoveAccount(name)
+	})
 }
 
 // Rename renames an account
 func (am *AccountManager) Rename(oldName, newName string) error {
-	if err := am.config.RenameAccount(oldName, newName); err != nil {
-		return err
-	}
-	return am.loader.Save(am.config)
+	return am.mutate(func(cfg *Config) error {
+		return cfg.RenameAccount(oldName, newName)
+	})
 }
 
 // RefreshToken updates OAuth tokens
@@ -277,71 +285,71 @@ func (am *AccountManager) RefreshToken(name string, tokens TokenResponse) error 
 
 // SetOrganization sets the current organization for an OAuth account
 func (am *AccountManager) SetOrganization(accountName, orgULID string) error {
-	account, exists := am.config.Accounts[accountName]
-	if !exists {
-		return fmt.Errorf("account '%s' not found", accountName)
-	}
+	return am.mutate(func(cfg *Config) error {
+		account, exists := cfg.Accounts[accountName]
+		if !exists {
+			return fmt.Errorf("account '%s' not found", accountName)
+		}
 
-	if !account.IsOAuth() {
-		return fmt.Errorf("cannot change organization for API key account")
-	}
+		if !account.IsOAuth() {
+			return fmt.Errorf("cannot change organization for API key account")
+		}
 
-	if err := account.SetCurrentOrganization(orgULID); err != nil {
-		return err
-	}
+		if err := account.SetCurrentOrganization(orgULID); err != nil {
+			return err
+		}
 
-	// Save updated account
-	am.config.Accounts[accountName] = account
-	return am.loader.Save(am.config)
+		cfg.Accounts[accountName] = account
+		return nil
+	})
 }
 
 // RefreshOrganizations updates the organization list for an account
 // Returns true if the current organization was removed
 func (am *AccountManager) RefreshOrganizations(accountName string, orgs []OrgInfo) (bool, error) {
-	account, exists := am.config.Accounts[accountName]
-	if !exists {
-		return false, fmt.Errorf("account '%s' not found", accountName)
-	}
-
 	orgWasRemoved := false
-
-	if account.IsOAuth() {
-		account.Organizations = orgs
-		now := time.Now()
-		account.OrganizationsFetchedAt = &now
-
-		// Verify current org still exists
-		currentOrgExists := false
-		for _, org := range orgs {
-			if org.ULID == account.CurrentOrganization {
-				currentOrgExists = true
-				break
-			}
+	err := am.mutate(func(cfg *Config) error {
+		account, exists := cfg.Accounts[accountName]
+		if !exists {
+			return fmt.Errorf("account '%s' not found", accountName)
 		}
+		orgWasRemoved = refreshAccountOrganizations(&account, orgs)
+		account.UpdatedAt = time.Now()
+		cfg.Accounts[accountName] = account
+		return nil
+	})
+	return orgWasRemoved, err
+}
 
-		if !currentOrgExists && account.CurrentOrganization != "" {
-			orgWasRemoved = true
-			if len(orgs) > 0 {
-				// Current org no longer exists, reset to first
-				account.CurrentOrganization = orgs[0].ULID
-			} else {
-				// No orgs available
-				account.CurrentOrganization = ""
-			}
+// refreshAccountOrganizations stores orgs on account and reports whether its
+// current organization was removed.
+func refreshAccountOrganizations(account *Account, orgs []OrgInfo) bool {
+	now := time.Now()
+	if !account.IsOAuth() {
+		if len(orgs) > 0 {
+			account.Organization = &orgs[0]
+			account.OrganizationFetchedAt = &now
 		}
-	} else if len(orgs) > 0 {
-		// For API key accounts, update single organization
-		account.Organization = &orgs[0]
-		now := time.Now()
-		account.OrganizationFetchedAt = &now
+		return false
 	}
 
-	account.UpdatedAt = time.Now()
-	am.config.Accounts[accountName] = account
-	if err := am.loader.Save(am.config); err != nil {
-		return orgWasRemoved, err
+	account.Organizations = orgs
+	account.OrganizationsFetchedAt = &now
+
+	if account.CurrentOrganization == "" {
+		return false
 	}
-	return orgWasRemoved, nil
+	for _, org := range orgs {
+		if org.ULID == account.CurrentOrganization {
+			return false
+		}
+	}
+
+	account.CurrentOrganization = ""
+	if len(orgs) > 0 {
+		account.CurrentOrganization = orgs[0].ULID
+	}
+	return true
 }
 
 // TokenResponse represents OAuth token response

@@ -88,21 +88,48 @@ func (l *Loader) Load() (*Config, error) {
 	return &config, nil
 }
 
-// Save encrypts and writes the configuration. Writes are guarded by an
-// advisory file lock so concurrent CLI invocations don't race the atomic
-// rename and silently drop one writer's edits.
-func (l *Loader) Save(config *Config) error {
-	// Create config directory if it doesn't exist
-	dir := filepath.Dir(l.path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("failed to create config directory: %w", err)
-	}
-
-	lock, err := acquireFileLock(l.path+".lock", 5*time.Second)
+// Update reads the configuration, applies change and writes the result while
+// holding the config lock, so concurrent CLI invocations never overwrite each
+// other's edits. Nothing is written when change returns an error.
+func (l *Loader) Update(change func(*Config) error) error {
+	lock, err := l.lock()
 	if err != nil {
 		return err
 	}
 	defer lock.release()
+
+	config, err := l.Load()
+	if err != nil {
+		return err
+	}
+	if err := change(config); err != nil {
+		return err
+	}
+	return l.write(config)
+}
+
+// Save replaces the configuration with config. Use Update to change the
+// configuration on disk.
+func (l *Loader) Save(config *Config) error {
+	lock, err := l.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.release()
+
+	return l.write(config)
+}
+
+func (l *Loader) lock() (*fileLock, error) {
+	if err := os.MkdirAll(filepath.Dir(l.path), 0700); err != nil {
+		return nil, fmt.Errorf("failed to create config directory: %w", err)
+	}
+	return acquireFileLock(l.path+".lock", 5*time.Second)
+}
+
+// write encrypts and atomically writes config; the caller holds the lock.
+func (l *Loader) write(config *Config) error {
+	dir := filepath.Dir(l.path)
 
 	// Create a copy to avoid modifying the original
 	configCopy := *config
