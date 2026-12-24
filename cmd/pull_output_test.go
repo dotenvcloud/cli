@@ -44,8 +44,7 @@ func TestWritePullOutput_BackupIsOwnerOnly(t *testing.T) {
 	}
 	dir := t.TempDir()
 	target := filepath.Join(dir, "out.env")
-	require.NoError(t, os.WriteFile(target, []byte("OLD=1\n"), 0o600))
-	require.NoError(t, os.WriteFile(target+".backup", []byte("STALE=1\n"), 0o644)) // #nosec G306 -- loose fixture under test
+	require.NoError(t, os.WriteFile(target, []byte("OLD=1\n"), 0o644)) // #nosec G306 -- loose fixture under test
 	setPullOutputForTest(t, target)
 
 	require.NoError(t, writePullOutput(&cobra.Command{}, "NEW=1\n"))
@@ -53,6 +52,28 @@ func TestWritePullOutput_BackupIsOwnerOnly(t *testing.T) {
 	info, err := os.Stat(target + ".backup")
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestWritePullOutput_NeverOverwritesAnEarlierBackup(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "out.env")
+	require.NoError(t, os.WriteFile(target+".backup", []byte("FIRST=1\n"), 0o600))
+	require.NoError(t, os.WriteFile(target+".backup.1", []byte("SECOND=1\n"), 0o600))
+	require.NoError(t, os.WriteFile(target, []byte("THIRD=1\n"), 0o600))
+	setPullOutputForTest(t, target)
+
+	require.NoError(t, writePullOutput(&cobra.Command{}, "NEW=1\n"))
+
+	for name, want := range map[string]string{
+		".backup":   "FIRST=1\n",
+		".backup.1": "SECOND=1\n",
+		".backup.2": "THIRD=1\n",
+		"":          "NEW=1\n",
+	} {
+		got, err := os.ReadFile(target + name)
+		require.NoError(t, err, name)
+		assert.Equal(t, want, string(got), name)
+	}
 }
 
 func TestWritePullOutput_TightensExistingFileToOwnerOnly(t *testing.T) {

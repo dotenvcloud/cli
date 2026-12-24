@@ -421,22 +421,3 @@ func replaceBinary(binary []byte, exePath, goos string) error {
 
 	return os.Rename(tmpPath, exePath)
 }
-
-func copyFile(src, dst string, perm os.FileMode) error {
-	input, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-
-	output, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
-	if err != nil {
-		return err
-	}
-	defer output.Close()
-
-	if _, err := io.Copy(output, input); err != nil {
-		return err
-	}
-	return output.Chmod(perm)
-}
