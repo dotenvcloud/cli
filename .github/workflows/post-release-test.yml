@@ -36,8 +36,8 @@ jobs:
       - name: Install from the tap
         run: |
           brew install dotenvcloud/tap/dotenv-cli
-          dotenv version
-          dotenv --help
+          "$(brew --prefix)/bin/dotenv" version
+          "$(brew --prefix)/bin/dotenv" --help
 
       - name: Uninstall
         run: |
