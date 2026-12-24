@@ -1,12 +1,9 @@
 # DotEnv CLI
 
 <div align="center">
-  <img src="https://dotenv.cloud/logo.svg" alt="DotEnv Logo" width="200">
-  
+
   [![Version](https://img.shields.io/github/v/release/dotenvcloud/cli)](https://github.com/dotenvcloud/cli/releases)
-  [![Build Status](https://img.shields.io/github/workflow/status/dotenvcloud/cli/test)](https://github.com/dotenvcloud/cli/actions)
-  [![Coverage](https://img.shields.io/codecov/c/github/dotenvcloud/cli)](https://codecov.io/gh/dotenvcloud/cli)
-  [![Go Report Card](https://goreportcard.com/badge/github.com/dotenvcloud/cli)](https://goreportcard.com/report/github.com/dotenvcloud/cli)
+  [![CI](https://github.com/dotenvcloud/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dotenvcloud/cli/actions/workflows/ci.yml?query=branch%3Amain)
   [![License](https://img.shields.io/github/license/dotenvcloud/cli)](LICENSE)
 </div>
 
