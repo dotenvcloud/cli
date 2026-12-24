@@ -4,7 +4,6 @@
 
   [![Version](https://img.shields.io/github/v/release/dotenvcloud/cli)](https://github.com/dotenvcloud/cli/releases)
   [![CI](https://github.com/dotenvcloud/cli/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dotenvcloud/cli/actions/workflows/ci.yml?query=branch%3Amain)
-  [![Coverage](https://img.shields.io/codecov/c/github/dotenvcloud/cli)](https://codecov.io/gh/dotenvcloud/cli)
   [![License](https://img.shields.io/github/license/dotenvcloud/cli)](LICENSE)
 </div>
 
