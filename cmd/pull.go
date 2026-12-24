@@ -85,7 +85,7 @@ func init() {
 	pullCmd.Flags().StringVarP(&pullFormat, "format", "f", "env",
 		"output format (env, json, yaml, shell, dockerfile)")
 	pullCmd.Flags().StringVar(&pullClientKey, "client-key", "",
-		"path to a client encryption key file, or the key value itself")
+		"path to a client encryption key file")
 	pullCmd.Flags().BoolVar(&pullDecrypt, "decrypt", true,
 		"decrypt secrets (disable for raw encrypted values)")
 	pullCmd.Flags().BoolVarP(&pullQuiet, "quiet", "q", false,

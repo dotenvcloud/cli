@@ -71,7 +71,7 @@ history itself when a rotation runs with --history-policy=re_encrypt.`,
 	}
 	keyReencryptCmd.Flags().StringArrayVar(&keyOldKeys, "old-key", nil, "old encryption key (file or value; repeatable)")
 	keyReencryptCmd.Flags().StringVar(&keyCurrentClient, "client-key", "",
-		"path to the CURRENT client encryption key file, or the key value itself")
+		"path to the CURRENT client encryption key file")
 
 	keyCmd.AddCommand(keyHistoryCmd, keyRotateCmd, keyReencryptCmd)
 }

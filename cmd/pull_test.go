@@ -123,10 +123,10 @@ func TestPullCommand_Encryption(t *testing.T) {
 	assert.Contains(t, stdout.String(), "ENCRYPTED_VAR=decrypted-value")
 }
 
-func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
+func TestPullCommand_ClientKeyFile(t *testing.T) {
 	tc := helpers.NewTestConfig(t)
 
-	// A literal --client-key value is the passphrase. Client-managed secrets are
+	// The --client-key file holds the passphrase. Client-managed secrets are
 	// encrypted under the PBKDF2-derived AES key (salt + iterations from the
 	// descriptor served below), which is exactly what pull derives to decrypt.
 	keyStr := "myliteralclientkey"
@@ -135,11 +135,50 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 	encrypted, err := dotenv.EncryptWithProjectKey("LITERAL_VAR=ok", string(derivedKey))
 	require.NoError(t, err)
 
+	server := clientManagedProjectServer(t, encrypted)
+	writePullTestConfig(t, tc, server.URL)
+
+	rootCmd := cmd.NewRootCommand()
+	keyFile := filepath.Join(t.TempDir(), "project.key")
+	require.NoError(t, os.WriteFile(keyFile, []byte(keyStr+"\n"), 0o600))
+	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, flagDecrypt, flagClientKey, keyFile, flagConfig, tc.ConfigPath})
+
+	var stdout bytes.Buffer
+	rootCmd.SetOut(&stdout)
+
+	err = rootCmd.Execute()
+	require.NoError(t, err)
+
+	assert.Contains(t, stdout.String(), "LITERAL_VAR=ok")
+}
+
+func TestPullCommand_ClientKeyLiteralValueIsRejected(t *testing.T) {
+	tc := helpers.NewTestConfig(t)
+	const literalKey = "myliteralclientkey"
+	server := clientManagedProjectServer(t, "unused")
+	writePullTestConfig(t, tc, server.URL)
+
+	rootCmd := cmd.NewRootCommand()
+	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, flagDecrypt, flagClientKey, literalKey, flagConfig, tc.ConfigPath})
+	var stdout bytes.Buffer
+	rootCmd.SetOut(&stdout)
+
+	err := rootCmd.Execute()
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--client-key takes a path to a key file")
+	assert.NotContains(t, err.Error()+stdout.String(), literalKey)
+}
+
+const flagClientKey = "--client-key"
+
+// clientManagedProjectServer serves a client-managed project: the key
+// descriptor carries only the proof params, never a key, and the secrets
+// response carries content.
+func clientManagedProjectServer(t *testing.T, content string) *httptest.Server {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		// The descriptor is now always fetched (to learn the storage mode); for a
-		// client-managed project it returns proof params, never a key. The literal
-		// --client-key value is what actually decrypts.
 		if r.URL.Path == testEncKeyPath {
 			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]any{
 				"managed":              "client",
@@ -149,25 +188,10 @@ func TestPullCommand_ClientKeyLiteralValue(t *testing.T) {
 			}))
 			return
 		}
-		_ = json.NewEncoder(w).Encode(secretsDocument(true, encrypted))
+		_ = json.NewEncoder(w).Encode(secretsDocument(true, content))
 	}))
-	defer server.Close()
-
-	writePullTestConfig(t, tc, server.URL)
-
-	rootCmd := cmd.NewRootCommand()
-	rootCmd.SetArgs([]string{pullCommand, testProjectSlug, flagDecrypt, "--client-key", keyStr, flagConfig, tc.ConfigPath})
-
-	// The root PersistentPreRun mirrors ui.Stdout onto cmd.OutOrStdout(), so the
-	// literal-key warning lands in this same buffer as the decrypted output.
-	var stdout bytes.Buffer
-	rootCmd.SetOut(&stdout)
-
-	err = rootCmd.Execute()
-	require.NoError(t, err)
-
-	assert.Contains(t, stdout.String(), "LITERAL_VAR=ok")
-	assert.Contains(t, stdout.String(), "literal argument")
+	t.Cleanup(server.Close)
+	return server
 }
 
 func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {

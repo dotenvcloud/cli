@@ -132,6 +132,29 @@ func TestInterpretClientKeyFlag(t *testing.T) {
 	})
 }
 
+func TestReadClientKeyFile(t *testing.T) {
+	t.Run("file is read and trimmed", func(t *testing.T) {
+		p := filepath.Join(t.TempDir(), "k.key")
+		require.NoError(t, os.WriteFile(p, []byte("filekeyvalue\n"), 0o600))
+		got, err := readClientKeyFile(p)
+		require.NoError(t, err)
+		require.Equal(t, "filekeyvalue", got)
+	})
+
+	for name, value := range map[string]string{
+		"literal key":  "rawkeyvalue123",
+		"missing file": filepath.Join(t.TempDir(), "typo.key"),
+		"directory":    t.TempDir(),
+	} {
+		t.Run(name+" is rejected without echoing the value", func(t *testing.T) {
+			_, err := readClientKeyFile(value)
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "--client-key takes a path to a key file")
+			require.NotContains(t, err.Error(), value)
+		})
+	}
+}
+
 func TestResolveEncryptionKey(t *testing.T) {
 	ctx := context.Background()
 
@@ -236,7 +259,8 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		origEnc, origKey := pushEncrypt, pushClientKey
 		t.Cleanup(func() { pushEncrypt, pushClientKey = origEnc, origKey })
 		pushEncrypt = true
-		pushClientKey = "myclientkey" // literal value
+		pushClientKey = filepath.Join(t.TempDir(), "client.key")
+		require.NoError(t, os.WriteFile(pushClientKey, []byte("myclientkey"), 0o600))
 		_ = captureUI(t)
 		client := newEncKeyServer(t, true, "")
 

@@ -85,7 +85,7 @@ against the stored proof before use.`,
 	}
 	showCmd.Flags().StringVar(&showVersionID, "version", "", "version ID (required; see 'dotenv secret versions')")
 	showCmd.Flags().StringVarP(&showOutput, "output", "o", "", "write plaintext to a file instead of stdout")
-	showCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file, or the key value itself")
+	showCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file")
 	showCmd.Flags().StringArrayVar(&versionOldKeys, "old-key", nil,
 		"old encryption key (file or value; repeatable) for versions under rotated keys")
 	_ = showCmd.MarkFlagRequired("version")
@@ -101,7 +101,7 @@ diff reads from the first (older) state to the second. Values are masked unless
 		Args: cobra.RangeArgs(2, 3),
 		RunE: runSecretDiff,
 	}
-	diffCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file, or the key value itself")
+	diffCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file")
 	diffCmd.Flags().StringArrayVar(&versionOldKeys, "old-key", nil,
 		"old encryption key (file or value; repeatable) for versions under rotated keys")
 	diffCmd.Flags().BoolVar(&diffShowValues, "show-values", false, "show plaintext values in the diff output")

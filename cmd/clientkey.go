@@ -65,7 +65,7 @@ func (rk resolvedKey) dataKey() (string, error) {
 //
 //   - server-managed: the server hands back the key; any --client-key is ignored.
 //   - client-managed: the server returns only the proof params (no key), so the
-//     key is resolved from --client-key (file or value), then the
+//     key is resolved from the --client-key file, then the
 //     DOTENV_CLIENT_KEY env var, then the interactive prompt.
 //
 // prompt is injected so the client-managed branch can be exercised in tests
@@ -118,7 +118,7 @@ func resolveEncryptionKey(
 }
 
 // resolveClientKeyValue resolves a client-managed key from (in order) the
-// --client-key flag (file or literal value), the DOTENV_CLIENT_KEY env var, or
+// --client-key key file, the DOTENV_CLIENT_KEY env var, or
 // the interactive prompt. promptIntro, when non-empty, is printed just before
 // prompting so the user understands why they are being asked.
 func resolveClientKeyValue(
@@ -127,7 +127,7 @@ func resolveClientKeyValue(
 	promptIntro string,
 ) (string, error) {
 	if clientKeyFlag != "" {
-		return interpretClientKeyFlag(clientKeyFlag)
+		return readClientKeyFile(clientKeyFlag)
 	}
 
 	if envKey := strings.TrimSpace(os.Getenv(config.EnvClientKey)); envKey != "" {
@@ -151,7 +151,25 @@ func resolveClientKeyValue(
 	return key, nil
 }
 
-// interpretClientKeyFlag resolves a --client-key value that may be either a
+// readClientKeyFile reads the key from the file --client-key names. The flag
+// takes only a file, so the key itself never lands in shell history or the
+// process list. The error never repeats the value, which may be a key.
+func readClientKeyFile(path string) (string, error) {
+	if info, err := os.Stat(path); err != nil || info.IsDir() {
+		return "", fmt.Errorf(
+			"--client-key takes a path to a key file, and the value given is not a readable file. "+
+				"To pass the key itself, use the %s env var or the interactive prompt",
+			config.EnvClientKey,
+		)
+	}
+	data, err := os.ReadFile(path) // #nosec G304 -- the user's own key file
+	if err != nil {
+		return "", fmt.Errorf("failed to read the --client-key file: %w", err)
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+// interpretClientKeyFlag resolves an --old-key value that may be either a
 // file path or the literal key string.
 //
 //   - existing file        -> read it (safe; no warning).
