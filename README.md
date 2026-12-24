@@ -59,12 +59,7 @@ repositories — those carry stable releases only.
 Using Scoop:
 ```powershell
 scoop bucket add dotenv https://github.com/dotenvcloud/scoop-bucket
-scoop install dotenv
-```
-
-Using PowerShell:
-```powershell
-iwr -useb https://dotenv.cloud/install.ps1 | iex
+scoop install dotenv-cli
 ```
 
 ### From Source
@@ -315,7 +310,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - 📧 Email: support@dotenv.cloud
 - 💬 Discord: [Join our community](https://discord.gg/dotenv)
 - 🐛 Issues: [GitHub Issues](https://github.com/dotenvcloud/cli/issues)
-- 📖 Docs: [Documentation](https://dotenv.cloud/docs/cli)
+- 📖 Docs: [Documentation](https://dotenv.cloud/documentation/cli/overview)
 
 ---
 

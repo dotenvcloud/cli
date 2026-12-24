@@ -115,7 +115,7 @@ brews:
         dotenv login
 
       For more information, visit:
-        https://dotenv.cloud/docs/cli
+        https://dotenv.cloud/documentation/cli/overview
 
 scoops:
   - repository:

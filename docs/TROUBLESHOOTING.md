@@ -494,7 +494,7 @@ export DOTENV_DEBUG=true
 
 ### Support Channels
 
-1. **Documentation**: https://dotenv.cloud/docs/cli
+1. **Documentation**: https://dotenv.cloud/documentation/cli/overview
 2. **GitHub Issues**: https://github.com/dotenv/cli/issues
 3. **Discord Community**: https://discord.gg/dotenv
 4. **Email Support**: support@dotenv.cloud

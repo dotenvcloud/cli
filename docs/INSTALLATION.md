@@ -72,28 +72,39 @@ brew install dotenvcloud/tap/dotenv-cli
 
 If `dotenv version` does not print `DotEnv CLI …`, see [`dotenv` runs the Ruby dotenv gem](TROUBLESHOOTING.md#dotenv-runs-the-ruby-dotenv-gem).
 
-### Linux (APT/Debian/Ubuntu)
+### Linux (Debian/Ubuntu)
+
+Each release publishes `.deb`, `.rpm` and `.apk` packages. Download the package for your architecture, check it against `checksums.txt`, and install it:
 
 ```bash
-curl -sSL https://dotenv.cloud/public.key | sudo apt-key add -
-echo "deb https://dotenv.cloud/apt stable main" | sudo tee /etc/apt/sources.list.d/dotenv.list
-sudo apt update
-sudo apt install dotenv-cli
+version=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/dotenvcloud/cli/releases/latest | sed 's#.*/v##')
+base="https://github.com/dotenvcloud/cli/releases/download/v${version}"
+curl -fsSLO "${base}/dotenv-cli_${version}_linux_amd64.deb"
+curl -fsSLO "${base}/checksums.txt"
+grep -F "  dotenv-cli_${version}_linux_amd64.deb" checksums.txt | sha256sum -c -
+sudo dpkg -i "dotenv-cli_${version}_linux_amd64.deb"
 ```
 
-### Linux (YUM/RHEL/CentOS/Fedora)
+Use `arm64` or `386` instead of `amd64` for other architectures.
+
+### Linux (RHEL/Fedora)
 
 ```bash
-sudo rpm --import https://dotenv.cloud/public.key
-sudo curl -o /etc/yum.repos.d/dotenv.repo https://dotenv.cloud/yum/dotenv.repo
-sudo yum install dotenv-cli
+version=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/dotenvcloud/cli/releases/latest | sed 's#.*/v##')
+base="https://github.com/dotenvcloud/cli/releases/download/v${version}"
+curl -fsSLO "${base}/dotenv-cli_${version}_linux_amd64.rpm"
+curl -fsSLO "${base}/checksums.txt"
+grep -F "  dotenv-cli_${version}_linux_amd64.rpm" checksums.txt | sha256sum -c -
+sudo rpm -i "dotenv-cli_${version}_linux_amd64.rpm"
 ```
+
+Use `arm64` or `386` instead of `amd64` for other architectures.
 
 ### Windows (Scoop)
 
 ```powershell
-scoop bucket add dotenv https://github.com/dotenv/scoop-bucket
-scoop install dotenv
+scoop bucket add dotenv https://github.com/dotenvcloud/scoop-bucket
+scoop install dotenv-cli
 ```
 
 ## Platform-Specific Instructions
@@ -160,21 +171,6 @@ sudo snap install dotenv-cli
 ```
 
 ### Windows
-
-#### Using PowerShell Script
-
-Run PowerShell as Administrator:
-
-```powershell
-Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
-iwr -useb https://dotenv.cloud/install.ps1 | iex
-```
-
-#### Using Chocolatey
-
-```powershell
-choco install dotenv-cli
-```
 
 #### Manual Installation
 
@@ -298,18 +294,15 @@ dotenv completion powershell > $PROFILE
 
 #### Homebrew
 ```bash
-brew upgrade dotenv
+brew upgrade dotenv-cli
 ```
 
-#### APT
-```bash
-sudo apt update
-sudo apt upgrade dotenv-cli
-```
+#### Debian/Ubuntu and RHEL/Fedora packages
+Download and install the newer package as in the installation steps above.
 
 #### Scoop
 ```powershell
-scoop update dotenv
+scoop update dotenv-cli
 ```
 
 ### Using Built-in Command
@@ -338,14 +331,19 @@ brew uninstall dotenv-cli
 brew untap dotenvcloud/tap
 ```
 
-#### APT
+#### Debian/Ubuntu
 ```bash
-sudo apt remove dotenv-cli
+sudo dpkg -r dotenv-cli
+```
+
+#### RHEL/Fedora
+```bash
+sudo rpm -e dotenv-cli
 ```
 
 #### Scoop
 ```powershell
-scoop uninstall dotenv
+scoop uninstall dotenv-cli
 ```
 
 ### Manual Uninstall
