@@ -1,15 +1,24 @@
 package cmd
 
 import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/spf13/cobra"
@@ -17,6 +26,22 @@ import (
 	"github.com/dotenvcloud/cli/internal/build"
 	"github.com/dotenvcloud/cli/internal/constants"
 	"github.com/dotenvcloud/cli/internal/ui"
+)
+
+const (
+	releaseRepo          = "dotenvcloud/cli"
+	releaseProjectName   = "dotenv-cli"
+	releaseChecksumsName = "checksums.txt"
+	releaseBinaryName    = "dotenv"
+	staleBinarySuffix    = ".old"
+	maxChecksumsSize     = 1 << 20
+	maxArchiveSize       = 200 << 20
+)
+
+var (
+	githubAPIBase    = "https://api.github.com"
+	updateHTTPClient = &http.Client{Timeout: 5 * time.Minute}
+	updateConfirm    = ui.Confirm
 )
 
 var (
@@ -75,46 +100,53 @@ type ReleaseInfo struct {
 func runUpdate(cmd *cobra.Command, _ []string) error {
 	currentVersion := build.GetInfo().Version
 
+	if exePath, err := currentExecutable(); err == nil {
+		removeStaleBinary(exePath, runtime.GOOS)
+	}
+
 	ui.PrintInfof("Current version: %s", currentVersion)
 
-	// Get latest release info
-	latest, err := getLatestRelease(cmd.Context())
+	release, err := getRelease(cmd.Context(), updateVersion)
 	if err != nil {
 		return fmt.Errorf("failed to check for updates: %w", err)
 	}
 
-	latestVersion := strings.TrimPrefix(latest.TagName, "v")
+	targetVersion := strings.TrimPrefix(release.TagName, "v")
 
-	// Compare versions
 	current, err := semver.NewVersion(currentVersion)
 	if err != nil {
-		// Development version
 		current, _ = semver.NewVersion("0.0.0")
 	}
 
-	latestSemver, err := semver.NewVersion(latestVersion)
+	target, err := semver.NewVersion(targetVersion)
 	if err != nil {
-		return fmt.Errorf("invalid version format: %s", latestVersion)
+		return fmt.Errorf("invalid version format: %s", targetVersion)
 	}
 
-	if !updateForce && !latestSemver.GreaterThan(current) {
+	switch {
+	case updateVersion != "":
+		if !updateForce && target.Equal(current) {
+			ui.PrintSuccessf("You are already on version %s!", targetVersion)
+			return nil
+		}
+		ui.PrintInfof("Requested version: %s", targetVersion)
+	case !updateForce && !target.GreaterThan(current):
 		ui.PrintSuccessf("You are already on the latest version!")
 		return nil
+	default:
+		ui.PrintInfof("New version available: %s", targetVersion)
 	}
-
-	ui.PrintInfof("New version available: %s", latestVersion)
 
 	if updateCheck {
 		fmt.Println("\nRelease notes:")
-		fmt.Println(latest.Body)
+		fmt.Println(release.Body)
 		fmt.Println("\nRun 'dotenv update' to install")
 		return nil
 	}
 
-	// Confirm update
-	if updateVersion == "" && !updateForce {
-		confirm, err := ui.Confirm(
-			fmt.Sprintf("Update to version %s?", latestVersion), true)
+	if !updateForce {
+		confirm, err := updateConfirm(
+			fmt.Sprintf("Update to version %s?", targetVersion), true)
 		if err != nil {
 			return err
 		}
@@ -124,22 +156,24 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 		}
 	}
 
-	// Download and install
-	return installUpdate(cmd.Context(), latest)
+	return installUpdate(cmd.Context(), release)
 }
 
-func getLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
-	url := "https://api.github.com/repos/dotenv/cli/releases/latest"
+func getRelease(ctx context.Context, version string) (*ReleaseInfo, error) {
+	path := "/releases/latest"
+	if version != "" {
+		path = "/releases/tags/v" + strings.TrimPrefix(version, "v")
+	}
+	url := githubAPIBase + "/repos/" + releaseRepo + path
 
-	req, err := http.NewRequestWithContext(ctx, "GET", url, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return nil, err
 	}
-
-	// GitHub requires a user agent
 	req.Header.Set("User-Agent", constants.UserAgent)
+	req.Header.Set("Accept", "application/vnd.github+json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := updateHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -157,30 +191,32 @@ func getLatestRelease(ctx context.Context) (*ReleaseInfo, error) {
 	return &release, nil
 }
 
+func currentExecutable() (string, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, evalErr := filepath.EvalSymlinks(exePath); evalErr == nil {
+		exePath = resolved
+	}
+	return exePath, nil
+}
+
+func removeStaleBinary(exePath, goos string) {
+	if goos == platformWindows {
+		_ = os.Remove(exePath + staleBinarySuffix)
+	}
+}
+
 func installUpdate(ctx context.Context, release *ReleaseInfo) error {
-	downloadURL, err := findReleaseAsset(release)
+	exePath, err := currentExecutable()
 	if err != nil {
 		return err
 	}
 
 	ui.PrintInfof("Downloading update...")
 
-	tmpFile, err := downloadRelease(ctx, downloadURL)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmpFile)
-
-	if chmodErr := os.Chmod(tmpFile, 0o755); chmodErr != nil {
-		return chmodErr
-	}
-
-	exePath, err := os.Executable()
-	if err != nil {
-		return err
-	}
-
-	if err := replaceBinary(tmpFile, exePath); err != nil {
+	if err := installRelease(ctx, release, runtime.GOOS, runtime.GOARCH, exePath); err != nil {
 		return err
 	}
 
@@ -191,75 +227,186 @@ func installUpdate(ctx context.Context, release *ReleaseInfo) error {
 	return nil
 }
 
-func findReleaseAsset(release *ReleaseInfo) (string, error) {
-	assetName := fmt.Sprintf("dotenv_%s_%s_%s",
-		strings.TrimPrefix(release.TagName, "v"),
-		runtime.GOOS,
-		runtime.GOARCH,
-	)
-	if runtime.GOOS == platformWindows {
-		assetName += ".exe"
+func releaseArchiveName(version, goos, goarch string) string {
+	ext := ".tar.gz"
+	if goos == platformWindows {
+		ext = ".zip"
 	}
+	return fmt.Sprintf("%s_%s_%s_%s%s", releaseProjectName, version, goos, goarch, ext)
+}
+
+func installRelease(ctx context.Context, release *ReleaseInfo, goos, goarch, exePath string) error {
+	archiveName := releaseArchiveName(strings.TrimPrefix(release.TagName, "v"), goos, goarch)
+
+	archiveURL, err := findReleaseAsset(release, archiveName)
+	if err != nil {
+		return err
+	}
+	checksumsURL, err := findReleaseAsset(release, releaseChecksumsName)
+	if err != nil {
+		return err
+	}
+
+	checksums, err := downloadAsset(ctx, checksumsURL, maxChecksumsSize)
+	if err != nil {
+		return err
+	}
+	want, err := checksumFor(checksums, archiveName)
+	if err != nil {
+		return err
+	}
+
+	archive, err := downloadAsset(ctx, archiveURL, maxArchiveSize)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(archive)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), want) {
+		return fmt.Errorf("checksum mismatch for %s", archiveName)
+	}
+
+	binaryName := releaseBinaryName
+	if goos == platformWindows {
+		binaryName += ".exe"
+	}
+	var binary []byte
+	if goos == platformWindows {
+		binary, err = extractFromZip(archive, binaryName)
+	} else {
+		binary, err = extractFromTarGz(archive, binaryName)
+	}
+	if err != nil {
+		return err
+	}
+
+	return replaceBinary(binary, exePath, goos)
+}
+
+func findReleaseAsset(release *ReleaseInfo, name string) (string, error) {
 	for _, asset := range release.Assets {
-		if strings.Contains(asset.Name, assetName) {
+		if asset.Name == name {
 			return asset.BrowserDownloadURL, nil
 		}
 	}
-	return "", fmt.Errorf("no release found for %s/%s", runtime.GOOS, runtime.GOARCH)
+	return "", fmt.Errorf("release %s has no asset %s", release.TagName, name)
 }
 
-func downloadRelease(ctx context.Context, url string) (string, error) {
-	tmpFile, err := os.CreateTemp("", "dotenv-update-*")
-	if err != nil {
-		return "", err
-	}
-	tmpPath := tmpFile.Name()
-
+func downloadAsset(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
-		_ = tmpFile.Close()
-		return "", err
+		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	req.Header.Set("User-Agent", constants.UserAgent)
+
+	resp, err := updateHTTPClient.Do(req)
 	if err != nil {
-		_ = tmpFile.Close()
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		_ = tmpFile.Close()
-		return "", fmt.Errorf("download failed: %d", resp.StatusCode)
+		return nil, fmt.Errorf("download failed: %d", resp.StatusCode)
 	}
 
-	if size := resp.ContentLength; size > 0 {
-		ui.PrintInfof("Download size: %.2f MB", float64(size)/1024/1024)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
 	}
-
-	if _, err := io.Copy(tmpFile, resp.Body); err != nil {
-		_ = tmpFile.Close()
-		return "", err
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("download exceeds %d bytes", limit)
 	}
-	if err := tmpFile.Close(); err != nil {
-		return "", err
-	}
-	return tmpPath, nil
+	return data, nil
 }
 
-func replaceBinary(srcPath, exePath string) error {
-	if runtime.GOOS == platformWindows {
-		backup := exePath + ".backup"
-		_ = os.Remove(backup)
-		if err := os.Rename(exePath, backup); err != nil {
-			return fmt.Errorf("failed to backup current binary: %w", err)
+func checksumFor(checksums []byte, name string) (string, error) {
+	for line := range strings.Lines(string(checksums)) {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == name {
+			return fields[0], nil
 		}
-		defer os.Remove(backup)
+	}
+	return "", fmt.Errorf("no checksum listed for %s", name)
+}
+
+func extractFromTarGz(archive []byte, name string) ([]byte, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(archive))
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("%s not found in archive", name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if hdr.Typeflag == tar.TypeReg && hdr.Name == name {
+			return io.ReadAll(io.LimitReader(tr, maxArchiveSize))
+		}
+	}
+}
+
+func extractFromZip(archive []byte, name string) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range zr.File {
+		if f.Name == name && f.Mode().IsRegular() {
+			return readZipFile(f)
+		}
+	}
+	return nil, fmt.Errorf("%s not found in archive", name)
+}
+
+func readZipFile(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	return io.ReadAll(io.LimitReader(rc, maxArchiveSize))
+}
+
+func replaceBinary(binary []byte, exePath, goos string) error {
+	dir := filepath.Dir(exePath)
+	tmp, err := os.CreateTemp(dir, ".dotenv-update-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+
+	if _, err := tmp.Write(binary); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		return err
 	}
 
-	if err := os.Rename(srcPath, exePath); err == nil {
+	if goos == platformWindows {
+		backup := exePath + staleBinarySuffix
+		_ = os.Remove(backup)
+		if err := os.Rename(exePath, backup); err != nil {
+			return fmt.Errorf("failed to move current binary aside: %w", err)
+		}
+		if err := os.Rename(tmpPath, exePath); err != nil {
+			_ = os.Rename(backup, exePath)
+			return err
+		}
+		_ = os.Remove(backup)
 		return nil
 	}
-	return copyFile(srcPath, exePath, 0o755)
+
+	return os.Rename(tmpPath, exePath)
 }
 
 func copyFile(src, dst string, perm os.FileMode) error {
