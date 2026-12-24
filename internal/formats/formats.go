@@ -34,9 +34,6 @@ type Generator interface {
 
 	// GenerateString returns the formatted string
 	GenerateString(data map[string]string) (string, error)
-
-	// GenerateFile writes to a file
-	GenerateFile(filename string, data map[string]string) error
 }
 
 // Validator defines the interface for format validation

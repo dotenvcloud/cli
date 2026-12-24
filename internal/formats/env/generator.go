@@ -3,7 +3,6 @@ package env
 import (
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strings"
 
@@ -79,17 +78,6 @@ func (g *Generator) GenerateString(data map[string]string) (string, error) {
 		return "", err
 	}
 	return buf.String(), nil
-}
-
-// GenerateFile writes ENV format to a file
-func (g *Generator) GenerateFile(filename string, data map[string]string) error {
-	file, err := os.Create(filename)
-	if err != nil {
-		return fmt.Errorf("failed to create file: %w", err)
-	}
-	defer file.Close()
-
-	return g.Generate(file, data)
 }
 
 // formatLine formats a single key-value pair
