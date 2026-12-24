@@ -14,8 +14,9 @@ import (
 // ErrClientManagedKey indicates that the project uses client-managed encryption
 var ErrClientManagedKey = errors.New("project uses client-managed encryption")
 
-// HandleAPIError provides user-friendly error messages with suggested actions
-func HandleAPIError(err error, account *config.Account) error {
+// HandleAPIError provides user-friendly error messages with suggested actions.
+// It recognizes SDK errors anywhere in err's chain.
+func HandleAPIError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -27,35 +28,26 @@ func HandleAPIError(err error, account *config.Account) error {
 			"Provide your key via --client-key (a file path or the key value), the DOTENV_CLIENT_KEY env var, or you will be prompted for it")
 	}
 
-	// Check for specific error types
+	var (
+		notFound     *dotenv.ErrNotFound
+		unauthorized *dotenv.ErrUnauthorized
+		forbidden    *dotenv.ErrForbidden
+		rateLimited  *dotenv.ErrRateLimited
+		validation   *dotenv.ErrValidation
+	)
 	switch {
-	case dotenv.IsNotFound(err):
-		if e, ok := err.(*dotenv.ErrNotFound); ok {
-			return handleNotFoundError(e)
-		}
-
-	case dotenv.IsUnauthorized(err):
-		if e, ok := err.(*dotenv.ErrUnauthorized); ok {
-			return handleUnauthorizedError(e, account)
-		}
-
-	case dotenv.IsForbidden(err):
-		if e, ok := err.(*dotenv.ErrForbidden); ok {
-			return handleForbiddenError(e)
-		}
-
-	case dotenv.IsRateLimited(err):
-		if e, ok := err.(*dotenv.ErrRateLimited); ok {
-			return fmt.Errorf("rate limit exceeded. Please wait %d seconds before trying again", e.RetryAfter)
-		}
-
-	case dotenv.IsValidation(err):
-		if e, ok := err.(*dotenv.ErrValidation); ok {
-			return fmt.Errorf("validation error: %v", e.Errors)
-		}
+	case errors.As(err, &notFound):
+		return handleNotFoundError(notFound)
+	case errors.As(err, &unauthorized):
+		return handleUnauthorizedError(accountForErrorContext())
+	case errors.As(err, &forbidden):
+		return handleForbiddenError(forbidden, accountForErrorContext())
+	case errors.As(err, &rateLimited):
+		return fmt.Errorf("rate limit exceeded. Please wait %d seconds before trying again", rateLimited.RetryAfter)
+	case errors.As(err, &validation):
+		return fmt.Errorf("validation error: %v", validation.Errors)
 	}
 
-	// Default error
 	return err
 }
 
@@ -82,29 +74,29 @@ func handleNotFoundError(err *dotenv.ErrNotFound) error {
 	}
 }
 
-func handleUnauthorizedError(err *dotenv.ErrUnauthorized, account *config.Account) error {
-	if account != nil && account.IsOAuth() && account.IsTokenExpired() {
-		return fmt.Errorf("your session has expired. Please run 'dotenv login' to authenticate again")
+func handleUnauthorizedError(account *config.Account) error {
+	if account != nil && account.IsOAuth() {
+		if account.IsTokenExpired() {
+			return fmt.Errorf("your session has expired. Please run 'dotenv login' to authenticate again")
+		}
+		return fmt.Errorf("authentication failed: your login is no longer valid. Run 'dotenv login' to sign in again")
 	}
-
-	if err.Message != "" {
-		return fmt.Errorf("authentication failed: %s", err.Message)
-	}
-
-	return fmt.Errorf("authentication failed. Please check your credentials or run 'dotenv login'")
+	return fmt.Errorf("authentication failed: the API key is invalid or expired")
 }
 
-func handleForbiddenError(err *dotenv.ErrForbidden) error {
-	switch err.Resource {
-	case resourceOrganization:
-		return fmt.Errorf("access denied to organization '%s'. Contact your organization admin for access", err.ID)
-	case resourceProject:
-		return fmt.Errorf("access denied to project '%s'. You may need additional permissions", err.ID)
+func handleForbiddenError(err *dotenv.ErrForbidden, account *config.Account) error {
+	who := "this API key"
+	if account != nil && account.IsOAuth() {
+		who = "your account"
+	}
+
+	switch {
+	case err.Resource != "" && err.ID != "":
+		return fmt.Errorf("access denied: %s lacks permission to access %s '%s'", who, err.Resource, err.ID)
+	case err.Resource != "":
+		return fmt.Errorf("access denied: %s lacks permission to access %s", who, err.Resource)
 	default:
-		if err.ID != "" {
-			return fmt.Errorf("access denied to %s '%s'", err.Resource, err.ID)
-		}
-		return fmt.Errorf("access denied to %s", err.Resource)
+		return fmt.Errorf("access denied: %s lacks permission for this request", who)
 	}
 }
 
@@ -129,6 +121,11 @@ func ShowErrorWithHelp(err error) {
 		ui.PrintInfof("1. Check your spelling and try again")
 		ui.PrintInfof("2. Run 'dotenv list' commands to see available resources")
 		ui.PrintInfof("3. Ensure you have the correct organization selected")
+
+	case strings.Contains(msg, "API key is invalid or expired"):
+		ui.PrintInfof("\nTo fix this:")
+		ui.PrintInfof("1. Check the key in DOTENV_API_KEY or --api-key")
+		ui.PrintInfof("2. Create a new key with 'dotenv apikeys create' or in the dashboard")
 
 	case strings.Contains(msg, "access denied"):
 		ui.PrintInfof("\nTo resolve:")

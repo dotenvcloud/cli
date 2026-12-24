@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -140,7 +141,24 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 	// Register shell completion functions after all commands are added
 	registerResourcePathCompletions()
 
+	mapAPIErrorsOnce.Do(func() { mapAPIErrors(cmd) })
+
 	return cmd
+}
+
+var mapAPIErrorsOnce sync.Once
+
+// mapAPIErrors routes every command's error through HandleAPIError, so an API
+// failure reads the same whichever command hit it.
+func mapAPIErrors(c *cobra.Command) {
+	for _, sub := range c.Commands() {
+		if run := sub.RunE; run != nil {
+			sub.RunE = func(cmd *cobra.Command, args []string) error {
+				return HandleAPIError(run(cmd, args))
+			}
+		}
+		mapAPIErrors(sub)
+	}
 }
 
 // Execute runs the root command

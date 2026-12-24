@@ -91,7 +91,7 @@ func runProjectCreate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Created project %s (%s)", project.Name, project.Slug)
@@ -156,7 +156,7 @@ func runProjectUpdate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Updated project %s (%s)", project.Name, project.Slug)
@@ -189,7 +189,7 @@ func runProjectDelete(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Deleted project %s", args[0])

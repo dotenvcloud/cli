@@ -165,7 +165,7 @@ func runKeyRotate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Encryption key rotated; the active key is now v%d", newKey.Version)
@@ -294,7 +294,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 			subResp.Body.Close()
 		}
 		if serr != nil {
-			return HandleAPIError(serr, accountForErrorContext())
+			return HandleAPIError(serr)
 		}
 
 		totalUpdated += updated

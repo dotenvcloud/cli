@@ -70,7 +70,7 @@ func runAuthInfo(cmd *cobra.Command, _ []string) error {
 		defer userResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	printUserInfo(user)

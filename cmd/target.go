@@ -78,7 +78,7 @@ func runTargetCreate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Created target %s (%s) in project %s", target.Name, target.Slug, args[0])
@@ -101,7 +101,7 @@ func runTargetUpdate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Updated target %s (%s)", target.Name, target.Slug)
@@ -134,7 +134,7 @@ func runTargetDelete(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Deleted target %s", args[1])

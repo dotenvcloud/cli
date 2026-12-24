@@ -199,7 +199,7 @@ func runAPIKeysList(cmd *cobra.Command, _ []string) error {
 		defer listResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	if len(keys) == 0 {
@@ -277,7 +277,7 @@ func runAPIKeysCreate(cmd *cobra.Command, args []string) error {
 		defer createResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("API key created successfully!")
@@ -322,7 +322,7 @@ func runAPIKeysUpdate(cmd *cobra.Command, args []string) error {
 		defer updateResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("API key updated successfully!")
@@ -368,7 +368,7 @@ func runAPIKeysDelete(cmd *cobra.Command, args []string) error {
 		defer delResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("API key deleted successfully!")
@@ -414,7 +414,7 @@ func runAPIKeysRotate(cmd *cobra.Command, args []string) error {
 		defer rotateResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("API key rotated successfully!")

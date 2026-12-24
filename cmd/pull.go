@@ -164,7 +164,7 @@ func fetchAndProcessSecrets(
 		defer hResp.Body.Close()
 	}
 	if err != nil {
-		return nil, HandleAPIError(err, accountForErrorContext())
+		return nil, HandleAPIError(err)
 	}
 	if hierarchyResp == nil || len(hierarchyResp.Data.Attributes.Levels) == 0 {
 		return nil, nil
