@@ -26,7 +26,7 @@ API keys have abilities (permissions) that control what operations they can perf
   dotenv apikeys list
 
   # Create a new API key
-  dotenv apikeys create "CI/CD Key" --abilities="secrets:read,projects:read"
+  dotenv apikeys create "CI/CD Key" --abilities="secret:read,project:read"
 
   # Update an API key name
   dotenv apikeys update key-id --name="New Name"
@@ -55,6 +55,56 @@ var (
 	apiKeyForce     bool
 )
 
+var availableAbilities = []struct{ name, description string }{
+	{"*", "Full access"},
+	{"secret:read", "Read secrets"},
+	{"secret:write", "Write secrets"},
+	{"secret:decrypt", "Decrypt secrets (server-side only)"},
+	{"secret:history", "List and read secret version history"},
+	{"secret:restore", "Restore a secret version"},
+	{"secret:purge", "Delete versions / purge history"},
+	{"key:retrieve", "Retrieve encryption keys"},
+	{"key:rotate", "Rotate encryption keys"},
+	{"project:create", "Create projects"},
+	{"project:read", "Read projects"},
+	{"project:update", "Update projects"},
+	{"project:delete", "Delete projects"},
+	{"target:create", "Create targets"},
+	{"target:read", "Read targets"},
+	{"target:update", "Update targets"},
+	{"target:delete", "Delete targets"},
+	{"environment:create", "Create environments"},
+	{"environment:read", "Read environments"},
+	{"environment:update", "Update environments"},
+	{"environment:delete", "Delete environments"},
+	{"team:create", "Create teams"},
+	{"team:read", "Read teams"},
+	{"team:update", "Update teams"},
+	{"team:delete", "Delete teams"},
+	{"organization:create", "Create organizations"},
+	{"organization:read", "Read organizations"},
+	{"organization:update", "Update organizations"},
+	{"organization:delete", "Delete organizations"},
+	{"api-token:create", "Create API tokens"},
+	{"api-token:read", "Read API tokens"},
+	{"api-token:update", "Update API tokens"},
+	{"api-token:delete", "Delete API tokens"},
+	{"member:create", "Create members"},
+	{"member:read", "Read members"},
+	{"member:update", "Update members"},
+	{"member:delete", "Delete members"},
+	{"billing:read", "Read billing information"},
+	{"billing:write", "Manage billing and subscriptions"},
+}
+
+func abilitiesHelp() string {
+	var b strings.Builder
+	for _, a := range availableAbilities {
+		fmt.Fprintf(&b, "  %-21s %s\n", a.name, a.description)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
 //nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
 func init() {
 	// List command
@@ -69,21 +119,8 @@ func init() {
 	apikeysCreateCmd = &cobra.Command{
 		Use:   subcommandCreate,
 		Short: "Create a new API key",
-		Long: `Create a new API key with specified abilities (permissions).
-
-Available abilities:
-  - secrets:read    - Read secrets
-  - secrets:write   - Create/update/delete secrets
-  - projects:read   - List projects
-  - projects:write  - Create/update/delete projects
-  - targets:read    - List targets
-  - targets:write   - Create/update/delete targets
-  - environments:read  - List environments
-  - environments:write - Create/update/delete environments
-  - encryption:read    - Read encryption keys
-  - encryption:write   - Rotate encryption keys
-  - apikeys:read      - List API keys
-  - apikeys:write     - Create/update/delete API keys`,
+		Long: "Create a new API key with specified abilities (permissions).\n\n" +
+			"Available abilities:\n" + abilitiesHelp(),
 		Args: cobra.ExactArgs(1),
 		RunE: runAPIKeysCreate,
 	}
