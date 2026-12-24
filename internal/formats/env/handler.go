@@ -61,11 +61,6 @@ func (h *Handler) GenerateString(data map[string]string) (string, error) {
 	return h.generator.GenerateString(data)
 }
 
-// GenerateFile implements Generator interface
-func (h *Handler) GenerateFile(filename string, data map[string]string) error {
-	return h.generator.GenerateFile(filename, data)
-}
-
 // Validate implements Validator interface
 func (h *Handler) Validate(content []byte) error {
 	_, err := h.ParseString(string(content))

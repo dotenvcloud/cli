@@ -238,7 +238,7 @@ SDK handles only the token exchange / refresh HTTP calls (`sdk-go/oauth.go`). CL
 | `internal/auth` | `token_manager_test.go` | ⚠️ Only token mgr; flow + server untested. |
 | `internal/client` | `factory_test.go` | ✅ |
 | `internal/config` | `api_test.go`, `integration_test.go` | ✅ |
-| `internal/paths`, `internal/utils` | `paths_test.go`, `ulid_test.go` | ✅ |
+| `internal/utils` | `ulid_test.go` | ✅ |
 | `cmd/` | `apikeys_test.go`, `auth_test.go`, `pull_test.go`, `pull_helpers_test.go` | ❌ Missing: `push`, `list` (runList, listAll), `account`, `org`, `tree`, `explore`, `init`, `login`, `update`. |
 | `internal/telemetry`, `internal/ui`, `internal/interactive` | none | ❌ Gap. |
 | `internal/auth/oauth` | none | ❌ PKCE + state validation untested. |

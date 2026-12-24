@@ -118,17 +118,6 @@ func (h *Handler) GenerateString(data map[string]string) (string, error) {
 	return strings.TrimSpace(buf.String()), nil
 }
 
-// GenerateFile writes YAML to file
-func (h *Handler) GenerateFile(filename string, data map[string]string) error {
-	file, err := os.Create(filename)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	return h.Generate(file, data)
-}
-
 // convertValue converts string values to appropriate YAML types
 func (h *Handler) convertValue(value string) any {
 	// Preserve multiline strings
