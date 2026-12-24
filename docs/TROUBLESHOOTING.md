@@ -44,6 +44,25 @@ Solutions for common issues with DotEnv CLI.
    curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
 
+### `dotenv` runs the Ruby dotenv gem
+
+If `dotenv version` does not print `DotEnv CLI …`, or a `dotenv` command is not recognised, the
+Ruby `dotenv` gem's executable may come first on your `PATH`. Homebrew warns about this as
+executables "shadowed by commands in …/lib/ruby/gems/…/bin". List every `dotenv` on your `PATH`:
+
+```bash
+which -a dotenv
+type -a dotenv
+```
+
+To fix it, do one of the following:
+
+- Put Homebrew's `bin` (or wherever the DotEnv CLI is installed) before the gem's `bin` in `PATH`.
+- Call the DotEnv CLI by its full path, for example `$(brew --prefix)/bin/dotenv`.
+- Run `gem uninstall dotenv` if you don't need the gem.
+
+Bundler projects that use the gem keep working through `bundle exec dotenv`.
+
 ### Permission Denied
 
 **Problem**: `permission denied` when installing
@@ -76,17 +95,15 @@ Solutions for common issues with DotEnv CLI.
    ```bash
    uname -m
    # x86_64 = amd64
-   # aarch64 = arm64
+   # aarch64 or arm64 = arm64
+   # i386 or i686 = 386
    ```
 
-2. **Download correct version**:
+2. **Reinstall with the install script**, which picks the archive for your OS and architecture:
    ```bash
-   # For Apple Silicon Mac
-   curl -Lo dotenv https://github.com/dotenv/cli/releases/latest/download/dotenv-darwin-arm64
-   
-   # For Intel Mac
-   curl -Lo dotenv https://github.com/dotenv/cli/releases/latest/download/dotenv-darwin-amd64
+   curl -fsSL https://dotenv.cloud/install.sh | bash
    ```
+   Release archives are named `dotenv-cli_<version>_<os>_<arch>.tar.gz` (`.zip` on Windows) on the [releases page](https://github.com/dotenvcloud/cli/releases).
 
 ## Authentication Problems
 
