@@ -27,29 +27,27 @@ const (
 
 // EnvConfig provides environment variable overrides
 type EnvConfig struct {
-	APIKey        string
-	APIURL        string
-	Organization  string
-	Context       string
-	Debug         bool
-	NoColor       bool
-	Quiet         bool
-	TLSSkipVerify bool
-	ConfigDir     string
+	APIKey       string
+	APIURL       string
+	Organization string
+	Context      string
+	Debug        bool
+	NoColor      bool
+	Quiet        bool
+	ConfigDir    string
 }
 
 // LoadEnvConfig loads configuration from environment variables
 func LoadEnvConfig() *EnvConfig {
 	env := &EnvConfig{
-		APIKey:        os.Getenv(EnvAPIKey),
-		APIURL:        os.Getenv(EnvAPIURL),
-		Organization:  os.Getenv(EnvOrganization),
-		Context:       os.Getenv(EnvContext),
-		Debug:         parseBool(os.Getenv(EnvDebug)),
-		NoColor:       parseBool(os.Getenv(EnvNoColor)),
-		Quiet:         parseBool(os.Getenv(EnvQuiet)),
-		TLSSkipVerify: parseBool(os.Getenv(EnvTLSSkipVerify)),
-		ConfigDir:     os.Getenv(EnvConfigDir),
+		APIKey:       os.Getenv(EnvAPIKey),
+		APIURL:       os.Getenv(EnvAPIURL),
+		Organization: os.Getenv(EnvOrganization),
+		Context:      os.Getenv(EnvContext),
+		Debug:        parseBool(os.Getenv(EnvDebug)),
+		NoColor:      parseBool(os.Getenv(EnvNoColor)),
+		Quiet:        parseBool(os.Getenv(EnvQuiet)),
+		ConfigDir:    os.Getenv(EnvConfigDir),
 	}
 
 	// Support development environment
