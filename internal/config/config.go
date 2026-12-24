@@ -78,11 +78,10 @@ type PullOptions struct {
 
 // Metadata holds additional context information
 type Metadata struct {
-	UserEmail        string   `yaml:"user_email,omitempty"`
-	OrganizationID   string   `yaml:"organization_id,omitempty"`
-	OrganizationName string   `yaml:"organization_name,omitempty"`
-	OrganizationPlan string   `yaml:"organization_plan,omitempty"`
-	Permissions      []string `yaml:"permissions,omitempty"`
+	UserEmail        string `yaml:"user_email,omitempty"`
+	OrganizationID   string `yaml:"organization_id,omitempty"`
+	OrganizationName string `yaml:"organization_name,omitempty"`
+	OrganizationPlan string `yaml:"organization_plan,omitempty"`
 }
 
 // DefaultConfig returns a new default configuration
