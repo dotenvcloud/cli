@@ -31,7 +31,7 @@ Tagged releases (`v0.1.0`, `v0.2.0`, …). Published by `release.yml` on every `
 curl -fsSL https://dotenv.cloud/install.sh | bash
 ```
 
-The script verifies the download against the release's `checksums.txt` and, when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, the Sigstore signature of `checksums.txt`. Use `--prefix DIR` to install into `DIR/bin`, and set `GITHUB_TOKEN` if GitHub API requests are rate-limited.
+The script verifies the download against the release's `checksums.txt` and, when [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) is installed, the Sigstore signature of `checksums.txt`. Use `--prefix DIR` to install into `DIR/bin`.
 
 ### Nightly (bleeding-edge `main` HEAD)
 

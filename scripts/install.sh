@@ -15,7 +15,8 @@
 #
 # The archive is verified against the release's checksums.txt. When cosign is
 # installed, checksums.txt is also verified against its Sigstore signature.
-# Set GITHUB_TOKEN to authenticate GitHub API requests.
+# The latest release is resolved without the GitHub API; the API is only a
+# fallback, and GITHUB_TOKEN is sent with it when set.
 #
 
 set -e
@@ -96,27 +97,33 @@ api_warning() {
     esac
 }
 
-# Print the latest release tag, or nothing on failure.
+valid_tag() {
+    echo "$1" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'
+}
+
+# Print the latest release tag, or nothing on failure. The tag comes from the
+# redirect of the releases/latest page, which is not subject to the GitHub
+# API rate limit; the API is the fallback.
 get_latest_version() {
-    local tmp code
+    local location tag tmp code
+    location=$(curl -fsS -o /dev/null -w '%{redirect_url}' --connect-timeout 20 \
+        "https://github.com/$GITHUB_REPO/releases/latest" 2>/dev/null || true)
+    tag="${location##*/releases/tag/}"
+    if [[ "$location" == */releases/tag/* ]] && valid_tag "$tag"; then
+        echo "$tag"
+        return 0
+    fi
+    echo "[WARN] Could not resolve the latest release from github.com; trying the GitHub API" >&2
+
     tmp=$(mktemp)
     code=$(github_api "https://api.github.com/repos/$GITHUB_REPO/releases/latest" "$tmp")
     if [ "$code" = "200" ]; then
-        grep '"tag_name":' "$tmp" | head -1 | sed -E 's/.*"([^"]+)".*/\1/'
-    else
-        api_warning "$code"
-    fi
-    rm -f "$tmp"
-}
-
-# Print the nightly asset name matching the given suffix, or nothing.
-get_nightly_asset() {
-    local suffix="$1" tmp code
-    tmp=$(mktemp)
-    code=$(github_api "https://api.github.com/repos/$GITHUB_REPO/releases/tags/nightly" "$tmp")
-    if [ "$code" = "200" ]; then
-        grep '"name":' "$tmp" | sed -E 's/.*"name": *"([^"]+)".*/\1/' \
-            | grep -F -- "$suffix" | grep -E -- "${suffix//./\\.}\$" | head -1 || true
+        tag=$(grep '"tag_name":' "$tmp" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+        if valid_tag "$tag"; then
+            echo "$tag"
+        else
+            echo "[WARN] GitHub API returned an unexpected tag: $tag" >&2
+        fi
     else
         api_warning "$code"
     fi
@@ -221,20 +228,11 @@ install_dotenv() {
     if [ "$NIGHTLY" = "1" ]; then
         # Nightly: rolling pre-release at the `nightly` tag, with
         # versioned asset names like dotenv-cli_0.0.0-nightly-abc1234_linux_amd64.tar.gz.
+        # The asset name is read from the nightly checksums.txt once it has
+        # been downloaded and verified.
         ASSET_SUFFIX="_${OS}_${ARCH}.${EXT}"
         TAG="nightly"
-
-        info "Resolving nightly asset for $OS/$ARCH..."
-        FILENAME=$(get_nightly_asset "$ASSET_SUFFIX")
-
-        if [ -z "$FILENAME" ]; then
-            if [ "$DRY_RUN" = "1" ]; then
-                warn "Could not resolve nightly asset; using placeholder for dry-run"
-                FILENAME="<asset>${ASSET_SUFFIX}"
-            else
-                error "Failed to find a nightly asset for $OS/$ARCH (suffix: $ASSET_SUFFIX)"
-            fi
-        fi
+        FILENAME="<asset>${ASSET_SUFFIX}"
 
         info "Resolved tag: nightly (rolling main HEAD)"
         info "Installing DotEnv CLI nightly for $OS/$ARCH..."
@@ -284,6 +282,16 @@ install_dotenv() {
     info "Downloading checksums..."
     download "$BASE_URL/checksums.txt" "$TMP_DIR/checksums.txt"
     verify_signature "$TMP_DIR"
+
+    if [ "$NIGHTLY" = "1" ]; then
+        FILENAME=$(awk -v s="$ASSET_SUFFIX" \
+            'length($2) > length(s) && substr($2, length($2) - length(s) + 1) == s { print $2; exit }' \
+            "$TMP_DIR/checksums.txt")
+        if ! echo "$FILENAME" | grep -qE '^dotenv-cli_[A-Za-z0-9._-]+$'; then
+            error "Failed to find a nightly asset for $OS/$ARCH (suffix: $ASSET_SUFFIX)"
+        fi
+        DOWNLOAD_URL="$BASE_URL/$FILENAME"
+    fi
 
     info "Downloading from $DOWNLOAD_URL..."
     download "$DOWNLOAD_URL" "$TMP_DIR/$FILENAME"

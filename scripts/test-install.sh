@@ -21,8 +21,9 @@ fail() {
 }
 
 # A curl wrapper that can tamper with checksums.txt, break the archive URL,
-# fail the first checksums.txt download with a network error, and record
-# whether an Authorization header was passed. The test token is never sent;
+# fail the first checksums.txt download with a network error, answer GitHub
+# API calls with 403 or a fixed tag, break the latest-release redirect, and record GitHub
+# API calls and whether an Authorization header was passed. The test token is never sent;
 # a real GITHUB_TOKEN is passed through.
 make_curl_shim() {
     local dir="$1"
@@ -40,6 +41,9 @@ for a in "\$@"; do
             a="Accept: application/json"
         fi
     fi
+    if [ "\${SHIM_NO_REDIRECT:-}" = 1 ] && [ "\$a" = "https://github.com/dotenvcloud/cli/releases/latest" ]; then
+        a="\${a}-missing"
+    fi
     if [ "\${SHIM_BREAK_ARCHIVE:-}" = 1 ] && [[ "\$a" == https://github.com/*.tar.gz ]]; then
         a="\${a%.tar.gz}.missing.tar.gz"
     fi
@@ -48,6 +52,19 @@ for a in "\$@"; do
     args+=("\$a")
     prev="\$a"
 done
+if [[ "\$url" == https://api.github.com/* ]]; then
+    echo "\$url" >> "$dir/api.log"
+    if [ "\${SHIM_API_403:-}" = 1 ]; then
+        [ -n "\$out" ] && echo '{"message":"API rate limit exceeded"}' > "\$out"
+        printf 403
+        exit 0
+    fi
+    if [ -n "\${SHIM_API_TAG:-}" ]; then
+        [ -n "\$out" ] && printf '{\n  "tag_name": "%s"\n}\n' "\$SHIM_API_TAG" > "\$out"
+        printf 200
+        exit 0
+    fi
+fi
 if [ "\${SHIM_FLAKY_CHECKSUMS:-}" = 1 ] && [[ "\$out" == */checksums.txt ]] && [ ! -e "$dir/flaky.done" ]; then
     touch "$dir/flaky.done"
     echo "curl: (35) Recv failure: Operation timed out" >&2
@@ -169,9 +186,9 @@ else
     fail "missing archive reports a download error"; log_of missing
 fi
 
-# 4. GITHUB_TOKEN is sent to the GitHub API when set.
+# 4. GITHUB_TOKEN is sent when the installer falls back to the GitHub API.
 rm -f "$shim/auth.log"
-GITHUB_TOKEN=test-token run_install token "$shim:$BASE_PATH" --dry-run
+SHIM_NO_REDIRECT=1 GITHUB_TOKEN=test-token run_install token "$shim:$BASE_PATH" --dry-run
 if [ "$(status_of token)" = 0 ] && [ -s "$shim/auth.log" ]; then
     pass "GITHUB_TOKEN sent"
 else
@@ -197,14 +214,51 @@ else
     fail "network error on download is retried"; log_of flaky
 fi
 
-# 7. The footer points at the CLI installation docs.
+# 7. A rate-limited GitHub API does not stop an install.
+rm -f "$shim/api.log"
+prefix="$WORK/api-403/prefix"
+SHIM_API_403=1 run_install api-403 "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of api-403)" = 0 ] && [ -x "$prefix/bin/dotenv" ] && [ ! -s "$shim/api.log" ]; then
+    pass "latest release installs without the GitHub API"
+else
+    fail "latest release installs without the GitHub API"; log_of api-403; cat "$shim/api.log" 2>/dev/null || true
+fi
+
+rm -f "$shim/api.log"
+prefix="$WORK/nightly-403/prefix"
+SHIM_API_403=1 run_install nightly-403 "$shim:$BASE_PATH" --nightly --prefix "$prefix"
+if [ "$(status_of nightly-403)" = 0 ] && "$prefix/bin/dotenv" version | grep -q 'nightly' && [ ! -s "$shim/api.log" ]; then
+    pass "nightly installs without the GitHub API"
+else
+    fail "nightly installs without the GitHub API"; log_of nightly-403; cat "$shim/api.log" 2>/dev/null || true
+fi
+
+# 8. When the redirect fails, the GitHub API is the fallback.
+rm -f "$shim/api.log"
+SHIM_NO_REDIRECT=1 SHIM_API_TAG=v9.9.9 run_install fallback "$shim:$BASE_PATH" --dry-run
+if [ "$(status_of fallback)" = 0 ] && [ -s "$shim/api.log" ] && log_of fallback | grep -qF 'Resolved tag: v9.9.9 (real)'; then
+    pass "GitHub API fallback resolves the latest release"
+else
+    fail "GitHub API fallback resolves the latest release"; log_of fallback
+fi
+
+prefix="$WORK/no-source/prefix"
+SHIM_NO_REDIRECT=1 SHIM_API_403=1 run_install no-source "$shim:$BASE_PATH" --prefix "$prefix"
+if [ "$(status_of no-source)" != 0 ] && [ ! -e "$prefix/bin/dotenv" ] \
+    && log_of no-source | grep -q 'rate-limited' && log_of no-source | grep -q 'Failed to get latest version'; then
+    pass "no release source fails with a clear message"
+else
+    fail "no release source fails with a clear message"; log_of no-source
+fi
+
+# 9. The footer points at the CLI installation docs.
 if log_of clean | grep -q 'https://dotenv.cloud/documentation/cli/installation'; then
     pass "documentation link"
 else
     fail "documentation link"; log_of clean
 fi
 
-# 8. With cosign available, the signature is verified, tampering fails with
+# 10. With cosign available, the signature is verified, tampering fails with
 #    cosign's output shown, and an unreachable Sigstore fails closed.
 if [ -n "${COSIGN_BIN_DIR:-}" ]; then
     prefix="$WORK/signed/prefix"
