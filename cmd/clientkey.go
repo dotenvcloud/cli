@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/internal/config"
@@ -126,7 +128,7 @@ func resolveClientKeyValue(
 	promptIntro string,
 ) (string, error) {
 	if clientKeyFlag != "" {
-		return readKeyFile("--client-key", clientKeyFlag, "the "+config.EnvClientKey+" env var or the interactive prompt")
+		return readKeyFile(flagClientKey, clientKeyFlag, clientKeyAlternatives)
 	}
 
 	if envKey := strings.TrimSpace(os.Getenv(config.EnvClientKey)); envKey != "" {
@@ -148,6 +150,31 @@ func resolveClientKeyValue(
 		)
 	}
 	return key, nil
+}
+
+const (
+	flagClientKey         = "--client-key"
+	flagOldKey            = "--old-key"
+	clientKeyAlternatives = "the " + config.EnvClientKey + " env var or the interactive prompt"
+	oldKeyAlternatives    = "the interactive prompt"
+)
+
+// validateKeyFlags checks the key files named by --client-key and --old-key
+// before the command does anything else, so a bad local path never costs a
+// request.
+func validateKeyFlags(cmd *cobra.Command) error {
+	if path, err := cmd.Flags().GetString("client-key"); err == nil && path != "" {
+		if _, err := readKeyFile(flagClientKey, path, clientKeyAlternatives); err != nil {
+			return err
+		}
+	}
+	paths, _ := cmd.Flags().GetStringArray("old-key")
+	for _, path := range paths {
+		if _, err := readKeyFile(flagOldKey, path, oldKeyAlternatives); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // readKeyFile reads the key from the file a key flag names. Key flags take
@@ -195,7 +222,7 @@ func resolveOldClientKey(
 	}
 
 	for _, candidate := range candidates {
-		value, err := readKeyFile("--old-key", candidate, "the interactive prompt")
+		value, err := readKeyFile(flagOldKey, candidate, oldKeyAlternatives)
 		if err != nil {
 			return "", err
 		}
