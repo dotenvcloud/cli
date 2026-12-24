@@ -59,7 +59,7 @@ func versionsNotFoundHint(err error) error {
 	if dotenv.IsNotFound(err) {
 		return fmt.Errorf("not found — check the version ID, and note that servers older than secret versioning return 404 for these endpoints")
 	}
-	return HandleAPIError(err, accountForErrorContext())
+	return HandleAPIError(err)
 }
 
 //nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
@@ -217,7 +217,7 @@ func fetchAndDecryptVersion(
 		defer descResp.Body.Close()
 	}
 	if err != nil {
-		return "", HandleAPIError(err, accountForErrorContext())
+		return "", HandleAPIError(err)
 	}
 
 	underActiveKey := version.Key == nil ||
@@ -268,7 +268,7 @@ func fetchAndDecryptCurrentLevel(
 		defer hResp.Body.Close()
 	}
 	if err != nil {
-		return "", HandleAPIError(err, accountForErrorContext())
+		return "", HandleAPIError(err)
 	}
 	if resp == nil {
 		return "", nil

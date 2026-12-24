@@ -83,7 +83,7 @@ func runEnvironmentCreate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Created environment %s (%s) in %s/%s", env.Name, env.Slug, args[0], args[1])
@@ -107,7 +107,7 @@ func runEnvironmentUpdate(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Updated environment %s (%s)", env.Name, env.Slug)
@@ -140,7 +140,7 @@ func runEnvironmentDelete(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Deleted environment %s", args[2])

@@ -295,7 +295,7 @@ func listOrganizations(cmd *cobra.Command) error {
 		if resp != nil && resp.StatusCode == 403 {
 			return fmt.Errorf("API key authentication only shows the organization tied to the key. Use OAuth for listing all organizations")
 		}
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	if len(orgs) == 0 {
@@ -321,7 +321,7 @@ func listProjects(cmd *cobra.Command, _ string) error {
 		defer projResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	if len(projects) == 0 {
@@ -625,7 +625,7 @@ func listAll(cmd *cobra.Command) error {
 		defer projResp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	if listPaths {

@@ -81,7 +81,7 @@ func runSecretDelete(cmd *cobra.Command, args []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return HandleAPIError(err, accountForErrorContext())
+		return HandleAPIError(err)
 	}
 
 	ui.PrintSuccessf("Deleted secrets at %s", args[0])

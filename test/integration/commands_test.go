@@ -222,8 +222,55 @@ func TestErrorHandling(t *testing.T) {
 		tc, server := newWorkspace(t)
 		tc.LoginWithAPIKey(t, accountDev, server.URL, invalidAPIKey, defaultOrg)
 
-		assert.ErrorContains(t, runCLI(cmdList, resourceProjects), "authentication failed")
+		assert.ErrorContains(t, runCLI(cmdList, resourceProjects), "API key is invalid or expired")
 	})
+}
+
+func authErrorCommands(t *testing.T) map[string][]string {
+	t.Helper()
+	envFile := filepath.Join(t.TempDir(), ".env")
+	require.NoError(t, os.WriteFile(envFile, []byte("KEY=value\n"), 0o600))
+	return map[string][]string{
+		cmdPull:   {cmdPull, mocks.DefaultProjectSlug},
+		cmdPush:   {cmdPush, mocks.DefaultProjectSlug + "/" + targetProduction, envFile, flagForce},
+		cmdList:   {cmdList, resourceProjects},
+		cmdExport: {cmdExport, mocks.DefaultProjectSlug, flagFormat, formatJSON},
+	}
+}
+
+func TestRejectedEnvironmentAPIKeyIsReportedAsAnAuthError(t *testing.T) {
+	for name, args := range authErrorCommands(t) {
+		t.Run(name, func(t *testing.T) {
+			_, server := newWorkspace(t)
+			t.Setenv(config.EnvAPIKey, invalidAPIKey)
+			t.Setenv(config.EnvAPIURL, server.URL)
+			t.Setenv(config.EnvOrganization, mocks.DefaultOrgULID)
+
+			var err error
+			stdout, stderr := helpers.CaptureOutput(t, func() { err = runCLI(args...) })
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "API key is invalid or expired")
+			assert.NotContains(t, stdout+stderr, "account context unavailable")
+		})
+	}
+}
+
+func TestForbiddenRequestIsReportedAsMissingPermission(t *testing.T) {
+	for name, args := range authErrorCommands(t) {
+		t.Run(name, func(t *testing.T) {
+			tc, server := newWorkspace(t)
+			server.ForbidRequests()
+			t.Setenv(config.EnvAPIKey, tc.APIKey)
+			t.Setenv(config.EnvAPIURL, server.URL)
+			t.Setenv(config.EnvOrganization, mocks.DefaultOrgULID)
+
+			err := runCLI(args...)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "this API key lacks permission")
+		})
+	}
 }
 
 func TestEnvironmentVariables(t *testing.T) {

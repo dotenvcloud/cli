@@ -131,7 +131,7 @@ Bundler projects that use the gem keep working through `bundle exec dotenv`.
 
 ### Invalid API Key
 
-**Problem**: `authentication failed: invalid API key`
+**Problem**: `authentication failed: the API key is invalid or expired`
 
 **Solutions**:
 
@@ -226,7 +226,7 @@ Bundler projects that use the gem keep working through `bundle exec dotenv`.
 
 ### Permission Denied
 
-**Problem**: `permission denied: insufficient access`
+**Problem**: `access denied: this API key lacks permission to access project 'my-project'`
 
 **Solutions**:
 

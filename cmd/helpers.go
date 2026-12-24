@@ -125,6 +125,9 @@ func RefreshOrganizationsIfNeeded(ctx context.Context) error {
 // warning when it cannot be loaded. Use in error-handling paths where the
 // account is needed only to enrich a subsequent error message.
 func accountForErrorContext() *config.Account {
+	if config.UsingEnvCredential(viper.GetString("api_key")) {
+		return nil
+	}
 	account, err := getCurrentAccount()
 	if err != nil {
 		ui.PrintWarningf("account context unavailable: %v", err)

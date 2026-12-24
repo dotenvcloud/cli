@@ -84,7 +84,7 @@ func resolveEncryptionKey(
 		if dotenv.IsNotFound(err) {
 			return resolvedKey{}, fmt.Errorf("encryption key not found for project '%s'. The project may not have encryption enabled", projectSlug)
 		}
-		return resolvedKey{}, HandleAPIError(err, accountForErrorContext())
+		return resolvedKey{}, HandleAPIError(err)
 	}
 
 	// Server-managed: the server hands back the key value AND the data-key
