@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
@@ -127,7 +126,7 @@ func resolveClientKeyValue(
 	promptIntro string,
 ) (string, error) {
 	if clientKeyFlag != "" {
-		return readClientKeyFile(clientKeyFlag)
+		return readKeyFile("--client-key", clientKeyFlag, "the "+config.EnvClientKey+" env var or the interactive prompt")
 	}
 
 	if envKey := strings.TrimSpace(os.Getenv(config.EnvClientKey)); envKey != "" {
@@ -151,71 +150,27 @@ func resolveClientKeyValue(
 	return key, nil
 }
 
-// readClientKeyFile reads the key from the file --client-key names. The flag
-// takes only a file, so the key itself never lands in shell history or the
-// process list. The error never repeats the value, which may be a key.
-func readClientKeyFile(path string) (string, error) {
+// readKeyFile reads the key from the file a key flag names. Key flags take
+// only a file, so the key itself never lands in shell history or the process
+// list. The error never repeats the value, which may be a key; alternatives
+// names the other ways to supply it.
+func readKeyFile(flag, path, alternatives string) (string, error) {
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		return "", fmt.Errorf(
-			"--client-key takes a path to a key file, and the value given is not a readable file. "+
-				"To pass the key itself, use the %s env var or the interactive prompt",
-			config.EnvClientKey,
+			"%s takes a path to a key file, and the value given is not a readable file. To pass the key itself, use %s",
+			flag, alternatives,
 		)
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- the user's own key file
 	if err != nil {
-		return "", fmt.Errorf("failed to read the --client-key file: %w", err)
+		return "", fmt.Errorf("failed to read the %s file: %w", flag, err)
 	}
 	return strings.TrimSpace(string(data)), nil
 }
 
-// interpretClientKeyFlag resolves an --old-key value that may be either a
-// file path or the literal key string.
-//
-//   - existing file        -> read it (safe; no warning).
-//   - missing but path-like -> error (the user clearly meant a file; do NOT
-//     silently use a mistyped path as a wrong key).
-//   - otherwise            -> treat as a literal key + warn (less safe).
-//
-// The value is trimmed so a key file written with `echo` (trailing newline)
-// matches the bytes the web/JS would use.
-func interpretClientKeyFlag(value string) (string, error) {
-	if info, err := os.Stat(value); err == nil && !info.IsDir() {
-		data, rerr := os.ReadFile(value)
-		if rerr != nil {
-			return "", fmt.Errorf("failed to read client key from %s: %w", value, rerr)
-		}
-		return strings.TrimSpace(string(data)), nil
-	} else if looksLikePath(value) {
-		return "", fmt.Errorf("client key file not found: %s", value)
-	}
-
-	ui.PrintWarningf(
-		"client key passed as a literal argument — it can leak via shell history " +
-			"and the process list. Prefer --client-key=<file>.",
-	)
-	return strings.TrimSpace(value), nil
-}
-
-// looksLikePath reports whether value is more plausibly a (mistyped) file path
-// than a raw key, so a typo doesn't get silently used as a wrong key.
-func looksLikePath(value string) bool {
-	if strings.ContainsAny(value, `/\`) {
-		return true
-	}
-	if strings.HasPrefix(value, ".") || strings.HasPrefix(value, "~") {
-		return true
-	}
-	switch strings.ToLower(filepath.Ext(value)) {
-	case ".key", ".pem", ".txt", ".json", ".b64", ".env":
-		return true
-	}
-	return false
-}
-
 // resolveOldClientKey resolves and VALIDATES the key for a rotated client-managed
-// key version. Candidates (each a file path or literal value, from repeatable
-// --old-key flags) are tried first, then the interactive prompt. A key is
+// key version. Candidates (key files, from repeatable --old-key flags) are
+// tried first, then the interactive prompt. A key is
 // accepted only if it decrypts sample, a ciphertext under that key version.
 // Without a usable sample, a proof served by an older server is checked
 // instead, and with neither the first resolvable candidate is accepted
@@ -240,10 +195,9 @@ func resolveOldClientKey(
 	}
 
 	for _, candidate := range candidates {
-		value, err := interpretClientKeyFlag(candidate)
+		value, err := readKeyFile("--old-key", candidate, "the interactive prompt")
 		if err != nil {
-			ui.PrintWarningf("skipping --old-key %q: %v", candidate, err)
-			continue
+			return "", err
 		}
 		ok, verr := verify(value)
 		if verr != nil {

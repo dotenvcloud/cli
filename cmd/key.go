@@ -60,7 +60,7 @@ not expose. Use the web dashboard's rotation flow instead.`,
 project's current key. Versions are decrypted locally with the old key(s) and
 re-encrypted locally with the current key — plaintext never leaves this machine.
 
-Old keys are supplied with --old-key (file or value, repeatable) or entered at
+Old keys are supplied with --old-key (key file, repeatable) or entered at
 the prompt; each is verified against its stored proof before use. The loop is
 resumable: re-run the command to continue where it stopped.
 
@@ -69,7 +69,7 @@ history itself when a rotation runs with --history-policy=re_encrypt.`,
 		Args: cobra.ExactArgs(1),
 		RunE: runKeyReencryptHistory,
 	}
-	keyReencryptCmd.Flags().StringArrayVar(&keyOldKeys, "old-key", nil, "old encryption key (file or value; repeatable)")
+	keyReencryptCmd.Flags().StringArrayVar(&keyOldKeys, "old-key", nil, "old encryption key file (repeatable)")
 	keyReencryptCmd.Flags().StringVar(&keyCurrentClient, "client-key", "",
 		"path to the CURRENT client encryption key file")
 
