@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -218,7 +219,7 @@ func TestFormatSecrets(t *testing.T) {
 			contains: []string{
 				`ENV DATABASE_URL="postgres://localhost/test"`,
 				`ENV API_KEY="secret123"`,
-				`ENV QUOTED="value with \\"quotes\\""`,
+				`ENV QUOTED="value with \"quotes\""`,
 			},
 		},
 		{
@@ -244,5 +245,34 @@ func TestFormatSecrets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFormatSecretsDockerfileEscaping(t *testing.T) {
+	tests := []struct {
+		name  string
+		value string
+		want  string
+	}{
+		{"quote", `a"b`, `ENV V="a\"b"` + "\n"},
+		{"backslash", `a\b`, `ENV V="a\\b"` + "\n"},
+		{"escaped quote", `a\"b`, `ENV V="a\\\"b"` + "\n"},
+		{"trailing backslash", `a\`, `ENV V="a\\"` + "\n"},
+		{"dollar", `$HOME and ${PATH}`, `ENV V="\$HOME and \${PATH}"` + "\n"},
+		{"backtick", "a`b", "ENV V=\"a`b\"\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := formatSecrets(map[string]string{"V": tt.value}, "dockerfile")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestFormatSecretsDockerfileRejectsLineBreaks(t *testing.T) {
+	for _, value := range []string{"a\nRUN id", "a\rb"} {
+		_, err := formatSecrets(map[string]string{"V": value}, "dockerfile")
+		require.ErrorContains(t, err, "V")
 	}
 }
