@@ -37,14 +37,14 @@ jobs:
         env:
           VERSION_INPUT: ${{ inputs.version }}
         run: |
-          brew install dotenvcloud/tap/dotenv-cli
+          brew install --cask dotenvcloud/tap/dotenv-cli
           "$(brew --prefix)/bin/dotenv" version | tee out.txt
           grep -F "DotEnv CLI ${VERSION_INPUT#v} " out.txt
           "$(brew --prefix)/bin/dotenv" --help
 
       - name: Uninstall
         run: |
-          brew uninstall dotenv-cli
+          brew uninstall --cask dotenv-cli
           brew untap dotenvcloud/tap
 
   test-scoop:
