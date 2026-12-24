@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -287,10 +289,7 @@ func runAPIKeysCreate(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Name:  %s\n", resp.Name)
 	fmt.Printf("Token: %s\n", resp.Token)
 	fmt.Println()
-	ui.PrintInfof("To use this API key:")
-	fmt.Println("  export DOTENV_API_KEY=" + resp.Token)
-	fmt.Println("  # or")
-	fmt.Println("  dotenv --api-key=" + resp.Token + " pull myproject")
+	printAPIKeyUsage(os.Stdout, resp.Token)
 
 	return nil
 }
@@ -427,10 +426,12 @@ func runAPIKeysRotate(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Name:  %s\n", resp.Name)
 	fmt.Printf("Token: %s\n", resp.Token)
 	fmt.Println()
-	ui.PrintInfof("To use this API key:")
-	fmt.Println("  export DOTENV_API_KEY=" + resp.Token)
-	fmt.Println("  # or")
-	fmt.Println("  dotenv --api-key=" + resp.Token + " pull myproject")
+	printAPIKeyUsage(os.Stdout, resp.Token)
 
 	return nil
+}
+
+func printAPIKeyUsage(w io.Writer, token string) {
+	ui.PrintInfof("To use this API key:")
+	_, _ = fmt.Fprintln(w, "  export DOTENV_API_KEY="+token)
 }
