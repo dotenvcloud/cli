@@ -57,7 +57,8 @@ type MockAPIServer struct {
 	*httptest.Server
 	mu             sync.Mutex
 	apiKey         string
-	forbidden      bool
+	failStatus     int
+	failBody       map[string]string
 	organizations  []dotenv.Organization
 	projects       map[string][]dotenv.Project
 	levels         map[string]dotenv.SecretLevel
@@ -130,8 +131,8 @@ func (m *MockAPIServer) handler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]string{fieldMessage: invalidKeyMessage})
 		return
 	}
-	if m.forbidden {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "insufficient_permissions", fieldMessage: "Insufficient permissions"})
+	if m.failStatus != 0 {
+		writeJSON(w, m.failStatus, m.failBody)
 		return
 	}
 
@@ -320,9 +321,17 @@ func (m *MockAPIServer) RequireAPIKey(key string) {
 // ForbidRequests makes the server answer every authenticated request with 403,
 // as it does for a key without the route's permission.
 func (m *MockAPIServer) ForbidRequests() {
+	m.FailRequests(http.StatusForbidden, map[string]string{
+		"error": "insufficient_permissions", fieldMessage: "Insufficient permissions", "required_permission": "project:read",
+	})
+}
+
+// FailRequests makes the server answer every authenticated request with status and body.
+func (m *MockAPIServer) FailRequests(status int, body map[string]string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.forbidden = true
+	m.failStatus = status
+	m.failBody = body
 }
 
 // SetOrganizations replaces the organizations served by the list endpoint.

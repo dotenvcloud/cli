@@ -122,10 +122,7 @@ func runOrgList(cmd *cobra.Command, _ []string) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		if resp != nil && resp.StatusCode == 403 {
-			return fmt.Errorf("API key authentication only shows the organization tied to the key. Use OAuth for listing all organizations")
-		}
-		return HandleAPIError(err)
+		return handleOrgListError(err)
 	}
 
 	if len(orgs) == 0 {

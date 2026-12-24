@@ -226,7 +226,9 @@ Bundler projects that use the gem keep working through `bundle exec dotenv`.
 
 ### Permission Denied
 
-**Problem**: `access denied: this API key lacks permission to access project 'my-project'`
+**Problem**: `access denied: this API key lacks the 'secret:decrypt' permission to access project 'my-project'`
+
+The quoted permission is the one the request needs; grant it to the key or your role.
 
 **Solutions**:
 
@@ -244,6 +246,19 @@ Bundler projects that use the gem keep working through `bundle exec dotenv`.
    dotenv list contexts
    dotenv use-context authorized-org
    ```
+
+### Plan Limit Exceeded
+
+**Problem**: `plan limit exceeded: ...` followed by `Upgrade: <link>`
+
+The organization is over a limit of its plan, or past its monthly API call allowance.
+Open the link to upgrade the plan or raise the overage cap.
+
+### Payment Overdue
+
+**Problem**: `payment overdue: ...` followed by `Pay the overdue invoice: <link>`
+
+The organization is suspended until its overdue invoice is paid. Open the link to pay it.
 
 ## Network Issues
 

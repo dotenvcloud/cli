@@ -268,8 +268,79 @@ func TestForbiddenRequestIsReportedAsMissingPermission(t *testing.T) {
 			err := runCLI(args...)
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "this API key lacks permission")
+			assert.Contains(t, err.Error(), "this API key lacks the 'project:read' permission")
 		})
+	}
+}
+
+func TestForbiddenOrganizationListNamesThePermissionOrHintsAtOAuth(t *testing.T) {
+	commands := map[string][]string{
+		"org list":           {"org", cmdList},
+		"list organizations": {cmdList, resourceOrgs},
+	}
+	for name, args := range commands {
+		t.Run(name+"/with permission", func(t *testing.T) {
+			tc, server := newWorkspace(t)
+			server.ForbidRequests()
+			t.Setenv(config.EnvAPIKey, tc.APIKey)
+			t.Setenv(config.EnvAPIURL, server.URL)
+
+			err := runCLI(args...)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "this API key lacks the 'project:read' permission")
+		})
+		t.Run(name+"/without permission", func(t *testing.T) {
+			tc, server := newWorkspace(t)
+			server.FailRequests(http.StatusForbidden, errorBody("forbidden", "Forbidden", "reason", "Terms violation"))
+			t.Setenv(config.EnvAPIKey, tc.APIKey)
+			t.Setenv(config.EnvAPIURL, server.URL)
+
+			err := runCLI(args...)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "API key authentication only shows the organization tied to the key")
+		})
+	}
+}
+
+func errorBody(code, message, linkField, link string) map[string]string {
+	return map[string]string{"error": code, "message": message, linkField: link}
+}
+
+func TestPaymentRequiredIsReportedWithItsLink(t *testing.T) {
+	cases := map[string]struct {
+		body map[string]string
+		want string
+	}{
+		"plan limit": {
+			body: errorBody("plan_limit_exceeded", "Your organization has exceeded its project limit. Please upgrade your plan to continue.",
+				"upgrade_url", "https://dotenv.test/billing"),
+			want: "plan limit exceeded: Your organization has exceeded its project limit. Please upgrade your plan to continue.\n" +
+				"Upgrade: https://dotenv.test/billing",
+		},
+		"payment overdue": {
+			body: errorBody("payment_overdue", "This organization is suspended until its overdue invoices are paid.",
+				"pay_url", "https://dotenv.test/pay"),
+			want: "payment overdue: This organization is suspended until its overdue invoices are paid.\n" +
+				"Pay the overdue invoice: https://dotenv.test/pay",
+		},
+	}
+	for name, tt := range cases {
+		for command, args := range authErrorCommands(t) {
+			t.Run(name+"/"+command, func(t *testing.T) {
+				tc, server := newWorkspace(t)
+				server.FailRequests(http.StatusPaymentRequired, tt.body)
+				t.Setenv(config.EnvAPIKey, tc.APIKey)
+				t.Setenv(config.EnvAPIURL, server.URL)
+				t.Setenv(config.EnvOrganization, mocks.DefaultOrgULID)
+
+				err := runCLI(args...)
+
+				require.Error(t, err)
+				assert.Equal(t, tt.want, err.Error())
+			})
+		}
 	}
 }
 
