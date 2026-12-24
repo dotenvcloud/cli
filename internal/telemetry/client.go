@@ -173,7 +173,7 @@ func (c *Client) sendBatch(events []Event) {
 	defer cancel()
 
 	for i := range events {
-		if _, err := c.sdkClient.Telemetry.Send(ctx, eventToRequest(&events[i])); err != nil {
+		if _, err := c.sdkClient.Telemetry.Send(ctx, eventToRequest(&events[i])); err != nil { //nolint:bodyclose // the SDK closes it
 			// Telemetry is optional; ignore failures. Bail on the rest of the
 			// batch once the context is done so we don't spin on a dead network.
 			if ctx.Err() != nil {
