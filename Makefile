@@ -27,7 +27,7 @@ all: clean test build
 # Build for current platform
 build:
 	@echo "Building $(BINARY_NAME) $(VERSION) for current platform..."
-	go build $(LDFLAGS) -o bin/$(BINARY_NAME) .
+	go build $(LDFLAGS) -o bin/$(BINARY_NAME) ./cmd/dotenv
 
 # Build for all platforms
 build-all:
@@ -36,7 +36,7 @@ build-all:
 	@for platform in $(PLATFORMS); do \
 		GOOS=$${platform%/*} GOARCH=$${platform#*/} \
 		go build $(LDFLAGS) \
-		-o bin/$(BINARY_NAME)-$${platform%/*}-$${platform#*/}$(if $(findstring windows,$${platform}),.exe,) .; \
+		-o bin/$(BINARY_NAME)-$${platform%/*}-$${platform#*/}$(if $(findstring windows,$${platform}),.exe,) ./cmd/dotenv; \
 		echo "Built: bin/$(BINARY_NAME)-$${platform%/*}-$${platform#*/}"; \
 	done
 
@@ -118,14 +118,14 @@ fmt:
 completions:
 	@echo "Generating shell completions..."
 	@mkdir -p completions
-	@go run . completion bash > completions/dotenv.bash
-	@go run . completion zsh > completions/dotenv.zsh
-	@go run . completion fish > completions/dotenv.fish
+	@go run ./cmd/dotenv completion bash > completions/dotenv.bash
+	@go run ./cmd/dotenv completion zsh > completions/dotenv.zsh
+	@go run ./cmd/dotenv completion fish > completions/dotenv.fish
 
 # Development build with race detector
 dev:
 	@echo "Building development version with race detector..."
-	go build -race $(LDFLAGS) -o bin/$(BINARY_NAME) .
+	go build -race $(LDFLAGS) -o bin/$(BINARY_NAME) ./cmd/dotenv
 
 # Run the CLI
 run: build

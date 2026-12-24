@@ -19,7 +19,7 @@ RUN --mount=type=secret,id=gh_pat,required=true \
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s -X main.version=$(git describe --tags --always)" \
-    -o dotenv .
+    -o dotenv ./cmd/dotenv
 
 # Final stage
 FROM alpine:3.19

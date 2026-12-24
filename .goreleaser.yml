@@ -15,7 +15,7 @@ before:
 
 builds:
   - id: dotenv
-    main: ./main.go
+    main: ./cmd/dotenv
     binary: dotenv
     env:
       - CGO_ENABLED=0

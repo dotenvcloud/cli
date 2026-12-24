@@ -86,6 +86,7 @@ make test
 ```
 apps/cli/
 ├── cmd/                    # Command implementations
+│   ├── dotenv/main.go     # Entry point
 │   ├── root.go            # Root command setup
 │   ├── init.go            # Init command
 │   ├── login.go           # Login command
@@ -118,8 +119,7 @@ apps/cli/
 ├── docs/                  # Documentation
 ├── go.mod                 # Go modules
 ├── go.sum                 # Go checksums
-├── Makefile              # Build automation
-└── main.go               # Entry point
+└── Makefile              # Build automation
 ```
 
 ## Building from Source
@@ -161,10 +161,10 @@ make build-debug
 
 ```bash
 # Build without telemetry
-go build -tags notelemetry
+go build -tags notelemetry ./cmd/dotenv
 
 # Build with experimental features
-go build -tags experimental
+go build -tags experimental ./cmd/dotenv
 ```
 
 ## Testing

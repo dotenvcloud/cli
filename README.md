@@ -69,7 +69,7 @@ iwr -useb https://dotenv.cloud/install.ps1 | iex
 ### From Source
 
 ```bash
-go install github.com/dotenvcloud/cli@latest
+go install github.com/dotenvcloud/cli/cmd/dotenv@latest
 ```
 
 ### Docker
