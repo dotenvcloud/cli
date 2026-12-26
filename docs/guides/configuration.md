@@ -325,7 +325,7 @@ export DOTENV_CONTEXT="staging"
 
 ```bash
 # API endpoint
-export DOTENV_API_URL="https://api.staging.dotenv.cloud"
+export DOTENV_API_URL="https://dotenv.example.com"
 ```
 
 ### Display Settings

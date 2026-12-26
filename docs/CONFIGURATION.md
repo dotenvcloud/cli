@@ -122,7 +122,7 @@ export DOTENV_API_KEY="dotenv_xxx_yyy"
 export DOTENV_ORGANIZATION="different-org"
 
 # Override API URL
-export DOTENV_API_URL="https://api.staging.dotenv.cloud"
+export DOTENV_API_URL="https://dotenv.example.com"
 
 # Skip TLS verification
 export DOTENV_TLS_SKIP_VERIFY=true

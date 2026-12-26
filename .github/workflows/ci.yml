@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
@@ -69,13 +69,6 @@ jobs:
         # test ends up trying to load a package named `.out`.
         shell: bash
         run: go test -v -race -coverprofile=coverage.out ./...
-
-      - name: Upload coverage
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./coverage.out
-          flags: cli
-          name: cli-${{ matrix.os }}-${{ matrix.go }}
 
       - name: Build binary
         # Integration tests fork `./bin/dotenv`, so build it first.
