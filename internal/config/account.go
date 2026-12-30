@@ -166,13 +166,13 @@ func (a *Account) NeedsOrganizationRefresh() bool {
 	return time.Since(*fetchedAt) > time.Duration(constants.OrganizationRefreshHours)*time.Hour
 }
 
-// ResolveOrganization finds an organization by ULID
+// ResolveOrganization finds an organization by ULID or, failing that, by name
 func ResolveOrganization(identifier string, orgs []OrgInfo) (*OrgInfo, error) {
 	if identifier == "" {
 		return nil, fmt.Errorf("organization identifier cannot be empty")
 	}
 
-	// Check if it's a valid ULID (26 characters, uppercase alphanumeric)
+	// Check if it's a valid ULID (26 Crockford base32 characters, either case)
 	if len(identifier) == 26 && isValidULID(identifier) {
 		// Find by ULID
 		for _, org := range orgs {

@@ -57,7 +57,7 @@ var orgUseCmd = &cobra.Command{
 	Short: "Switch to a different organization",
 	Long: `Switch to a different organization within the current account.
 
-You can specify the organization by its slug or ULID.
+You can specify the organization by its name or ULID.
 If no organization is specified, an interactive selection will be shown.`,
 	Args: cobra.MaximumNArgs(1),
 	PreRunE: func(cmd *cobra.Command, _ []string) error {
