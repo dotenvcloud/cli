@@ -199,7 +199,6 @@ func (m *MockAPIServer) handleListOrganizations(w http.ResponseWriter) {
 			fieldAttributes: map[string]any{
 				fieldULID:   org.ULID,
 				fieldName:   org.Name,
-				fieldSlug:   org.Slug,
 				"status":    org.Status,
 				"plan_name": org.PlanName,
 			},
