@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/dotenvcloud/cli/internal/auth"
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/ui"
+	"github.com/dotenvcloud/cli/internal/utils"
 )
 
 var (
@@ -96,7 +98,7 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	// Determine authentication method
 	// Use API key if explicitly requested or in non-interactive environment
 	if loginAPIKey || os.Getenv("CI") != "" || !isInteractive() {
-		return runAPIKeyLogin(am, apiURL)
+		return runAPIKeyLogin(cmd.Context(), am, apiURL)
 	}
 
 	// Default to OAuth2 for interactive sessions
@@ -110,7 +112,7 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	return auth.DoBrowserLogin(cmd.Context(), am, opts)
 }
 
-func runAPIKeyLogin(am *config.AccountManager, apiURL string) error {
+func runAPIKeyLogin(ctx context.Context, am *config.AccountManager, apiURL string) error {
 	ui.PrintInfof("Organization API Key Authentication")
 	ui.PrintInfof("Use this method for CI/CD and automated workflows")
 
@@ -126,23 +128,17 @@ func runAPIKeyLogin(am *config.AccountManager, apiURL string) error {
 		return fmt.Errorf("invalid API key: %w", validateErr)
 	}
 
-	// Get organization
-	organization, err := ui.Input("Enter your organization slug", "", ui.Required)
+	org, err := verifyAPIKeyOrg(ctx, apiURL, apiKey)
 	if err != nil {
 		return err
 	}
+	orgInfo := organizationInfo(org)
 
 	// Get account name
-	defaultAccountName := fmt.Sprintf("%s-api", organization)
+	defaultAccountName := fmt.Sprintf("%s-api", utils.Slugify(orgInfo.Name))
 	accountName, err := ui.Input("Account name", defaultAccountName, nil)
 	if err != nil {
 		return err
-	}
-
-	// Create org info
-	orgInfo := config.OrgInfo{
-		ULID: organization,
-		Name: organization,
 	}
 
 	// Create API key account
@@ -157,7 +153,7 @@ func runAPIKeyLogin(am *config.AccountManager, apiURL string) error {
 
 	ui.PrintSuccessf("API key authentication successful!")
 	ui.PrintInfof("Current account: %s", accountName)
-	ui.PrintInfof("Organization: %s", organization)
+	ui.PrintInfof("Organization: %s", orgInfo.Name)
 
 	return nil
 }

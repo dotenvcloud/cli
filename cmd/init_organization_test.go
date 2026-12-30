@@ -1,6 +1,9 @@
 package cmd
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -61,4 +64,20 @@ func TestPrintOrganizationsShowsEachOrganizationULID(t *testing.T) {
 		assert.Contains(t, buf.String(), testOrgULIDA)
 		assert.NotContains(t, buf.String(), "()")
 	}
+}
+
+func TestVerifyAPIKeyOrgAsksTheGivenAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/organizations", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		attributes := `{"ulid":"` + testOrgULIDA + `","name":"` + testOrgName + `"}`
+		_, _ = w.Write([]byte(`{"data":[{"type":"organizations","id":"7","attributes":` + attributes + `}]}`))
+	}))
+	defer srv.Close()
+
+	org, err := verifyAPIKeyOrg(context.Background(), srv.URL, "dek_test_0123456789abcdef0123456789abcdef")
+
+	require.NoError(t, err)
+	assert.Equal(t, testOrgULIDA, organizationInfo(org).ULID)
+	assert.Equal(t, testOrgName, organizationInfo(org).Name)
 }
