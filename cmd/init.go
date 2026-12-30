@@ -3,14 +3,18 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/internal/auth"
 	"github.com/dotenvcloud/cli/internal/client"
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/ui"
+	"github.com/dotenvcloud/cli/internal/utils"
 )
 
 var (
@@ -184,14 +188,14 @@ func runInitAPIKeyAuth(cmd *cobra.Command, configPath, apiURL string) error {
 	if err != nil {
 		return err
 	}
-	if organization == "" {
+	if organization == nil {
 		return nil
 	}
 
 	return createInitAccount(configPath, apiURL, apiKey, organization, validator)
 }
 
-func resolveInitOrganization(ctx context.Context, apiURL, apiKey string) (string, error) {
+func resolveInitOrganization(ctx context.Context, apiURL, apiKey string) (*config.OrgInfo, error) {
 	factory := client.NewFactory(apiURL)
 	tempClient := factory.NewClientFromAPIKey(apiKey, apiURL, "")
 
@@ -201,35 +205,47 @@ func resolveInitOrganization(ctx context.Context, apiURL, apiKey string) (string
 	}
 	if err != nil {
 		ui.PrintWarningf("Could not verify API key: %v", err)
-		return ui.Input("Enter your organization slug", "", nil)
+		ulid, inputErr := ui.Input("Enter your organization ID", "", nil)
+		if inputErr != nil || ulid == "" {
+			return nil, inputErr
+		}
+		return &config.OrgInfo{ULID: ulid, Name: ulid}, nil
 	}
 	if len(orgs) == 0 {
-		return "", nil
+		return nil, nil
 	}
-	orgNames := make([]string, len(orgs))
-	for i, org := range orgs {
-		orgNames[i] = fmt.Sprintf("%s (%s)", org.Name, org.Slug)
-	}
-	selected, err := ui.Select("Select organization", orgNames)
+	selected, err := ui.Select("Select organization", organizationOptions(orgs))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, org := range orgs {
-		if strings.Contains(selected, org.Slug) {
-			return org.Slug, nil
-		}
-	}
-	return "", nil
+	return pickOrganization(orgs, selected), nil
 }
 
-func createInitAccount(configPath, apiURL, apiKey, organization string, validator *config.Validator) error {
+func organizationOptions(orgs []*dotenv.Organization) []string {
+	options := make([]string, len(orgs))
+	for i, org := range orgs {
+		options[i] = fmt.Sprintf("%s (%s)", org.Name, organizationInfo(org).ULID)
+	}
+	return options
+}
+
+func pickOrganization(orgs []*dotenv.Organization, selected string) *config.OrgInfo {
+	index := slices.Index(organizationOptions(orgs), selected)
+	if index < 0 {
+		return nil
+	}
+	info := organizationInfo(orgs[index])
+	return &info
+}
+
+func createInitAccount(configPath, apiURL, apiKey string, organization *config.OrgInfo, validator *config.Validator) error {
 	ui.PrintInfof("\nStep 4: Account Configuration")
 	am, err := config.NewAccountManager(configPath)
 	if err != nil {
 		return fmt.Errorf("failed to create account manager: %w", err)
 	}
 
-	accountName, err := ui.Input("Account name", organization, nil)
+	accountName, err := ui.Input("Account name", utils.Slugify(organization.Name), nil)
 	if err != nil {
 		return err
 	}
@@ -237,8 +253,7 @@ func createInitAccount(configPath, apiURL, apiKey, organization string, validato
 		return fmt.Errorf("invalid account name: %w", err)
 	}
 
-	orgInfo := config.OrgInfo{ULID: organization, Name: organization}
-	if err := am.CreateWithAPIKey(accountName, apiURL, apiKey, &orgInfo); err != nil {
+	if err := am.CreateWithAPIKey(accountName, apiURL, apiKey, organization); err != nil {
 		return fmt.Errorf("failed to create account: %w", err)
 	}
 	if err := am.Use(accountName); err != nil {

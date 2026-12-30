@@ -113,18 +113,18 @@ func printOrganizations(organizations []*dotenv.UserOrganization) {
 
 	if authInfoVerbose {
 		w := tabwriter.NewWriter(ui.Stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(w, "NAME\tSLUG\tROLE\tID\tJOINED")
+		fmt.Fprintln(w, "NAME\tULID\tROLE\tID\tJOINED")
 		fmt.Fprintln(w, "────\t────\t────\t──\t──────")
 		for _, org := range organizations {
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n",
-				org.Name, org.Slug, org.Role, org.ID,
+				org.Name, org.ULID, org.Role, org.ID,
 				org.JoinedAt.Format("2006-01-02"),
 			)
 		}
 		_ = w.Flush()
 	} else {
 		for _, org := range organizations {
-			fmt.Printf("• %s (%s) - %s\n", org.Name, org.Slug, org.Role)
+			fmt.Fprintf(ui.Stdout, "• %s (%s) - %s\n", org.Name, org.ULID, org.Role)
 		}
 	}
 

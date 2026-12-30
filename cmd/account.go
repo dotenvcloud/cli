@@ -271,11 +271,7 @@ func runAccountAddAPIKey(cmd *cobra.Command, am *config.AccountManager, apiURL s
 		return err
 	}
 
-	ulid := org.ULID
-	if ulid == "" && org.ID != "" {
-		ulid = org.ID
-	}
-	orgInfo := config.OrgInfo{ULID: ulid, Name: org.Name}
+	orgInfo := organizationInfo(org)
 
 	defaultName := utils.Slugify(org.Name)
 	accountName, err := ui.Input("Account name", defaultName, nil)
@@ -294,6 +290,14 @@ func runAccountAddAPIKey(cmd *cobra.Command, am *config.AccountManager, apiURL s
 	ui.PrintInfof("Current account: %s", accountName)
 	ui.PrintInfof("Organization: %s", org.Name)
 	return nil
+}
+
+func organizationInfo(org *dotenv.Organization) config.OrgInfo {
+	ulid := org.ULID
+	if ulid == "" {
+		ulid = org.ID
+	}
+	return config.OrgInfo{ULID: ulid, Name: org.Name}
 }
 
 func verifyAPIKeyOrg(ctx context.Context, apiKey string) (*dotenv.Organization, error) {
