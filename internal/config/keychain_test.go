@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,9 @@ const (
 	prodKey        = "dotenv_prod_fixture"
 	accessFixture  = "access-fixture"
 	refreshFixture = "refresh-fixture"
+
+	newAccessFixture  = "new-access"
+	newRefreshFixture = "new-refresh"
 )
 
 func TestMain(m *testing.M) {
@@ -32,14 +36,14 @@ func TestMain(m *testing.M) {
 func freshKeychain(t *testing.T) {
 	t.Helper()
 	keyring.MockInit()
-	keychain = &keychainStore{values: map[string]string{}}
+	keychain = newKeychainStore(osKeychain{})
 	warnedUnreadable = sync.Map{}
 }
 
 func unavailableKeychain(t *testing.T) {
 	t.Helper()
 	keyring.MockInitWithError(errors.New("no keychain available"))
-	keychain = &keychainStore{values: map[string]string{}}
+	keychain = newKeychainStore(osKeychain{})
 	t.Cleanup(func() { freshKeychain(t) })
 }
 
@@ -69,7 +73,7 @@ func keychainValue(t *testing.T, id, field string) (string, error) {
 
 func reload(t *testing.T, path string) *AccountManager {
 	t.Helper()
-	keychain = &keychainStore{values: map[string]string{}}
+	keychain = newKeychainStore(osKeychain{})
 	am, err := NewAccountManager(path)
 	require.NoError(t, err)
 	return am
@@ -283,10 +287,148 @@ func TestOAuthLoginAgainReplacesUnreadableTokens(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, account.CredentialsUnreadable())
 
-	require.NoError(t, am.RefreshToken(devAccount, TokenResponse{AccessToken: "new-access", RefreshToken: "new-refresh", ExpiresIn: 3600}))
+	refreshed := TokenResponse{AccessToken: newAccessFixture, RefreshToken: newRefreshFixture, ExpiresIn: 3600}
+	require.NoError(t, am.RefreshToken(devAccount, refreshed))
 
 	account, err = reload(t, path).Get(devAccount)
 	require.NoError(t, err)
 	assert.False(t, account.CredentialsUnreadable())
-	assert.Equal(t, "new-access", account.Auth.AccessToken)
+	assert.Equal(t, newAccessFixture, account.Auth.AccessToken)
+}
+
+type countingKeychain struct {
+	mu    sync.Mutex
+	calls []string
+	store map[string]string
+}
+
+func (c *countingKeychain) record(call string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.calls = append(c.calls, call)
+}
+
+func (c *countingKeychain) Get(_, user string) (string, error) {
+	c.record("get " + user)
+	if v, ok := c.store[user]; ok {
+		return v, nil
+	}
+	return "", keyring.ErrNotFound
+}
+
+func (c *countingKeychain) Set(_, user, password string) error {
+	c.record("set " + user)
+	c.store[user] = password
+	return nil
+}
+
+func (c *countingKeychain) Delete(_, user string) error {
+	c.record("delete " + user)
+	if _, ok := c.store[user]; !ok {
+		return keyring.ErrNotFound
+	}
+	delete(c.store, user)
+	return nil
+}
+
+func (c *countingKeychain) take() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	calls := c.calls
+	c.calls = nil
+	return calls
+}
+
+func useBackend(t *testing.T, backend keychainBackend) {
+	t.Helper()
+	keychain = newKeychainStore(backend)
+	warnedUnreadable = sync.Map{}
+	t.Cleanup(func() { freshKeychain(t) })
+}
+
+func TestKeychainIsCalledOnlyForTheAccountsCredentialsAndOncePerProcess(t *testing.T) {
+	backend := &countingKeychain{store: map[string]string{}}
+	useBackend(t, backend)
+	am, path := newTestManager(t)
+	require.NoError(t, am.CreateWithAPIKey(devAccount, updateTestAPIURL, devKey, &OrgInfo{ULID: updateTestOrg}))
+	id := storedAccount(t, path, devAccount).Auth.KeychainID
+	assert.Equal(t, []string{"set " + keychainEntry(id, "api_key")}, backend.take())
+
+	keychain = newKeychainStore(backend)
+	am, err := NewAccountManager(path)
+	require.NoError(t, err)
+	_, err = NewAccountManager(path)
+	require.NoError(t, err)
+	require.NoError(t, am.Use(devAccount))
+
+	assert.Equal(t, []string{"get " + keychainEntry(id, "api_key")}, backend.take())
+}
+
+func TestTokenRefreshKeepsTheKeychainEntries(t *testing.T) {
+	backend := &countingKeychain{store: map[string]string{}}
+	useBackend(t, backend)
+	am, path := newTestManager(t)
+	require.NoError(t, am.CreateWithOAuth(devAccount, updateTestAPIURL,
+		TokenResponse{AccessToken: accessFixture, RefreshToken: refreshFixture, ExpiresIn: 3600},
+		[]OrgInfo{{ULID: updateTestOrg}}, updateTestOrg))
+	id := storedAccount(t, path, devAccount).Auth.KeychainID
+	backend.take()
+
+	refreshed := TokenResponse{AccessToken: newAccessFixture, RefreshToken: newRefreshFixture, ExpiresIn: 3600}
+	require.NoError(t, am.RefreshToken(devAccount, refreshed))
+
+	assert.Equal(t, id, storedAccount(t, path, devAccount).Auth.KeychainID)
+	assert.ElementsMatch(t, []string{"set " + keychainEntry(id, "access_token"), "set " + keychainEntry(id, "refresh_token")}, backend.take())
+	assert.Equal(t, newAccessFixture, backend.store[keychainEntry(id, "access_token")])
+}
+
+type blockingKeychain struct{ release chan struct{} }
+
+func (b blockingKeychain) Get(_, _ string) (string, error) {
+	<-b.release
+	return "", keyring.ErrNotFound
+}
+func (b blockingKeychain) Set(_, _, _ string) error { <-b.release; return nil }
+func (b blockingKeychain) Delete(_, _ string) error { <-b.release; return nil }
+
+func TestKeychainThatDoesNotRespondIsTreatedAsUnavailable(t *testing.T) {
+	backend := blockingKeychain{release: make(chan struct{})}
+	t.Cleanup(func() { close(backend.release) })
+	useBackend(t, backend)
+	oldTimeout := keychainTimeout
+	keychainTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { keychainTimeout = oldTimeout })
+	am, path := newTestManager(t)
+
+	require.NoError(t, am.CreateWithAPIKey(devAccount, updateTestAPIURL, devKey, &OrgInfo{ULID: updateTestOrg}))
+
+	stored := storedAccount(t, path, devAccount)
+	assert.Empty(t, stored.Auth.KeychainID)
+	assert.NotEmpty(t, stored.Auth.APIKey)
+	account, err := am.Get(devAccount)
+	require.NoError(t, err)
+	assert.Equal(t, devKey, account.Auth.APIKey)
+}
+
+func TestNoKeychainSettingMovesKeychainCredentialsBackToTheFile(t *testing.T) {
+	freshKeychain(t)
+	am, path := newTestManager(t)
+	require.NoError(t, am.CreateWithAPIKey(devAccount, updateTestAPIURL, devKey, &OrgInfo{ULID: updateTestOrg}))
+	id := storedAccount(t, path, devAccount).Auth.KeychainID
+	t.Setenv(EnvNoKeychain, "true")
+
+	am = reload(t, path)
+	account, err := am.Get(devAccount)
+	require.NoError(t, err)
+	assert.Equal(t, devKey, account.Auth.APIKey)
+	require.NoError(t, am.Use(devAccount))
+
+	stored := storedAccount(t, path, devAccount)
+	assert.Empty(t, stored.Auth.KeychainID)
+	assert.NotEmpty(t, stored.Auth.APIKey)
+	_, err = keychainValue(t, id, "api_key")
+	require.ErrorIs(t, err, keyring.ErrNotFound)
+	account, err = reload(t, path).Get(devAccount)
+	require.NoError(t, err)
+	assert.Equal(t, devKey, account.Auth.APIKey)
 }

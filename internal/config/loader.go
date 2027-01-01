@@ -186,7 +186,7 @@ func (l *Loader) readAuth(account *Account) (AuthData, error) {
 	auth := account.Auth
 	if auth.KeychainID != "" {
 		var err error
-		if auth, err = keychain.readAuth(&auth); err != nil {
+		if auth, err = keychain.readAuth(&auth, account.IsOAuth()); err != nil {
 			return AuthData{}, err
 		}
 	} else if auth.APIKey != "" {
@@ -219,11 +219,13 @@ func (l *Loader) storeAuth(name string, account *Account) (AuthData, error) {
 	}
 
 	auth := account.Auth
-	if auth.KeychainID == "" {
-		auth.KeychainID = uuid.NewString()
-	}
-	if keychain.saveAuth(auth.KeychainID, &auth) == nil {
-		return withoutCredentials(&auth), nil
+	if keychainEnabled() {
+		if auth.KeychainID == "" {
+			auth.KeychainID = uuid.NewString()
+		}
+		if keychain.saveAuth(auth.KeychainID, &auth, account.IsOAuth()) == nil {
+			return withoutCredentials(&auth), nil
+		}
 	}
 
 	auth.KeychainID = ""

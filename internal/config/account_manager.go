@@ -191,6 +191,9 @@ func applyComplexField(account *Account, key string, value any) bool {
 	switch key {
 	case accountFieldAuth:
 		if v, ok := value.(AuthData); ok {
+			if v.KeychainID == "" {
+				v.KeychainID = account.Auth.KeychainID
+			}
 			account.Auth = v
 			return true
 		}
