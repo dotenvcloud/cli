@@ -18,18 +18,42 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	versionsLimit    int
-	versionsPage     int
-	purgeProjectAll  bool
-	purgeForce       bool
-	restoreForce     bool
-	showVersionID    string
-	showOutput       string
-	versionClientKey string
-	versionOldKeys   []string
-	diffShowValues   bool
-)
+type versionsOptions struct {
+	limit int
+	page  int
+}
+
+// versionKeyOptions are the key flags of the commands that decrypt versions.
+type versionKeyOptions struct {
+	clientKey string
+	oldKeys   []string
+}
+
+func (o *versionKeyOptions) bind(c *cobra.Command) {
+	c.Flags().StringVar(&o.clientKey, "client-key", o.clientKey, "path to the CURRENT client encryption key file")
+	c.Flags().StringArrayVar(&o.oldKeys, "old-key", o.oldKeys,
+		"old encryption key file (repeatable) for versions under rotated keys")
+}
+
+type showOptions struct {
+	versionKeyOptions
+	versionID string
+	output    string
+}
+
+type diffOptions struct {
+	versionKeyOptions
+	showValues bool
+}
+
+type restoreOptions struct {
+	force bool
+}
+
+type purgeOptions struct {
+	projectWide bool
+	force       bool
+}
 
 // parseSecretPath splits a "project[/target[/environment]]" argument.
 func parseSecretPath(arg string) (project, target, environment string, err error) {
@@ -63,18 +87,24 @@ func versionsNotFoundHint(err error) error {
 	return HandleAPIError(err)
 }
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	versionsCmd := &cobra.Command{
+func newSecretVersionsCmd() *cobra.Command {
+	opts := &versionsOptions{limit: 50, page: 1}
+	c := &cobra.Command{
 		Use:   "versions <project>[/<target>[/<environment>]]",
 		Short: "List the backup version history for a level",
 		Args:  cobra.ExactArgs(1),
-		RunE:  runSecretVersions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSecretVersions(cmd, opts, args)
+		},
 	}
-	versionsCmd.Flags().IntVar(&versionsLimit, "limit", 50, "versions per page (max 100)")
-	versionsCmd.Flags().IntVar(&versionsPage, "page", 1, "page number")
+	c.Flags().IntVar(&opts.limit, "limit", opts.limit, "versions per page (max 100)")
+	c.Flags().IntVar(&opts.page, "page", opts.page, "page number")
+	return c
+}
 
-	showCmd := &cobra.Command{
+func newSecretShowCmd() *cobra.Command {
+	opts := &showOptions{}
+	c := &cobra.Command{
 		Use:   "show <project>[/<target>[/<environment>]] --version <id>",
 		Short: "Decrypt and print a backup version locally",
 		Long: `Fetch a backup version and decrypt it locally (plaintext never leaves this
@@ -82,16 +112,20 @@ machine). Versions under an OLD client-managed key need that key — pass it wit
 --old-key (key file, repeatable) or enter it at the prompt; it is verified
 against the stored proof before use.`,
 		Args: cobra.ExactArgs(1),
-		RunE: runSecretShow,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSecretShow(cmd, opts, args)
+		},
 	}
-	showCmd.Flags().StringVar(&showVersionID, "version", "", "version ID (required; see 'dotenv secret versions')")
-	showCmd.Flags().StringVarP(&showOutput, "output", "o", "", "write plaintext to a file instead of stdout")
-	showCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file")
-	showCmd.Flags().StringArrayVar(&versionOldKeys, "old-key", nil,
-		"old encryption key file (repeatable) for versions under rotated keys")
-	_ = showCmd.MarkFlagRequired("version")
+	c.Flags().StringVar(&opts.versionID, "version", opts.versionID, "version ID (required; see 'dotenv secret versions')")
+	c.Flags().StringVarP(&opts.output, "output", "o", opts.output, "write plaintext to a file instead of stdout")
+	opts.bind(c)
+	_ = c.MarkFlagRequired("version")
+	return c
+}
 
-	diffCmd := &cobra.Command{
+func newSecretDiffCmd() *cobra.Command {
+	opts := &diffOptions{}
+	c := &cobra.Command{
 		Use:   "diff <project>[/<target>[/<environment>]] <version> [version-b]",
 		Short: "Diff a backup version against the current secret (or another version)",
 		Long: `Decrypt a backup version locally and show which keys were added, removed or
@@ -100,14 +134,18 @@ current secret; pass a second version to diff one version against another. The
 diff reads from the first (older) state to the second. Values are masked unless
 --show-values is passed. Plaintext never leaves this machine.`,
 		Args: cobra.RangeArgs(2, 3),
-		RunE: runSecretDiff,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSecretDiff(cmd, opts, args)
+		},
 	}
-	diffCmd.Flags().StringVar(&versionClientKey, "client-key", "", "path to the CURRENT client encryption key file")
-	diffCmd.Flags().StringArrayVar(&versionOldKeys, "old-key", nil,
-		"old encryption key file (repeatable) for versions under rotated keys")
-	diffCmd.Flags().BoolVar(&diffShowValues, "show-values", false, "show plaintext values in the diff output")
+	opts.bind(c)
+	c.Flags().BoolVar(&opts.showValues, "show-values", opts.showValues, "show plaintext values in the diff output")
+	return c
+}
 
-	restoreCmd := &cobra.Command{
+func newSecretRestoreCmd() *cobra.Command {
+	opts := &restoreOptions{}
+	c := &cobra.Command{
 		Use:   "restore <version-id>",
 		Short: "Restore a secret to a previous version (append-only)",
 		Long: `Restore a secret to a previous version. A new version is recorded; nothing
@@ -117,23 +155,30 @@ Restoring a version encrypted under an OLD client-managed key requires
 re-encrypting it under the current key client-side; use the web dashboard for
 that case (CLI support is coming).`,
 		Args: cobra.ExactArgs(1),
-		RunE: runSecretRestore,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSecretRestore(cmd, opts, args)
+		},
 	}
-	restoreCmd.Flags().BoolVarP(&restoreForce, "force", "f", false, "skip the confirmation prompt")
+	c.Flags().BoolVarP(&opts.force, "force", "f", opts.force, "skip the confirmation prompt")
+	return c
+}
 
-	purgeCmd := &cobra.Command{
+func newSecretPurgeCmd() *cobra.Command {
+	opts := &purgeOptions{}
+	c := &cobra.Command{
 		Use:   "purge <project>[/<target>[/<environment>]]",
 		Short: "Permanently delete backup version history",
 		Args:  cobra.ExactArgs(1),
-		RunE:  runSecretPurge,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runSecretPurge(cmd, opts, args)
+		},
 	}
-	purgeCmd.Flags().BoolVar(&purgeProjectAll, "project-wide", false, "purge history for the whole project, not just this level")
-	purgeCmd.Flags().BoolVarP(&purgeForce, "force", "f", false, "skip the confirmation prompt(s)")
-
-	secretCmd.AddCommand(versionsCmd, showCmd, diffCmd, restoreCmd, purgeCmd)
+	c.Flags().BoolVar(&opts.projectWide, "project-wide", opts.projectWide, "purge history for the whole project, not just this level")
+	c.Flags().BoolVarP(&opts.force, "force", "f", opts.force, "skip the confirmation prompt(s)")
+	return c
 }
 
-func runSecretVersions(cmd *cobra.Command, args []string) error {
+func runSecretVersions(cmd *cobra.Command, opts *versionsOptions, args []string) error {
 	printActiveIdentity()
 
 	project, target, environment, err := parseSecretPath(args[0])
@@ -147,8 +192,8 @@ func runSecretVersions(cmd *cobra.Command, args []string) error {
 	}
 
 	versions, meta, resp, err := client.SecretVersions.List(cmd.Context(), project, target, environment, &dotenv.VersionListOptions{
-		Page:    versionsPage,
-		PerPage: versionsLimit,
+		Page:    opts.page,
+		PerPage: opts.limit,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -277,17 +322,17 @@ func fetchAndDecryptCurrentLevel(ctx context.Context, keys *keyResolver, target,
 	return c.Decrypt(level.Content)
 }
 
-func newVersionKeyResolver(client *dotenv.Client, project string) *keyResolver {
+func newVersionKeyResolver(client *dotenv.Client, project string, keys versionKeyOptions) *keyResolver {
 	return &keyResolver{
 		client:        client,
 		project:       project,
-		clientKeyFlag: versionClientKey,
-		oldKeys:       versionOldKeys,
+		clientKeyFlag: keys.clientKey,
+		oldKeys:       keys.oldKeys,
 		prompt:        promptForClientKey,
 	}
 }
 
-func runSecretShow(cmd *cobra.Command, args []string) error {
+func runSecretShow(cmd *cobra.Command, opts *showOptions, args []string) error {
 	printActiveIdentity()
 
 	project, _, _, err := parseSecretPath(args[0])
@@ -300,16 +345,16 @@ func runSecretShow(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	plaintext, err := fetchAndDecryptVersion(cmd.Context(), newVersionKeyResolver(client, project), showVersionID)
+	plaintext, err := fetchAndDecryptVersion(cmd.Context(), newVersionKeyResolver(client, project, opts.versionKeyOptions), opts.versionID)
 	if err != nil {
 		return err
 	}
 
-	if showOutput != "" {
-		if werr := os.WriteFile(showOutput, []byte(plaintext), 0o600); werr != nil {
-			return fmt.Errorf("failed to write %s: %w", showOutput, werr)
+	if opts.output != "" {
+		if werr := os.WriteFile(opts.output, []byte(plaintext), 0o600); werr != nil {
+			return fmt.Errorf("failed to write %s: %w", opts.output, werr)
 		}
-		ui.PrintSuccessf("Wrote version %s to %s", showVersionID, showOutput)
+		ui.PrintSuccessf("Wrote version %s to %s", opts.versionID, opts.output)
 		return nil
 	}
 
@@ -317,7 +362,7 @@ func runSecretShow(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runSecretDiff(cmd *cobra.Command, args []string) error {
+func runSecretDiff(cmd *cobra.Command, opts *diffOptions, args []string) error {
 	printActiveIdentity()
 
 	project, target, environment, err := parseSecretPath(args[0])
@@ -331,7 +376,7 @@ func runSecretDiff(cmd *cobra.Command, args []string) error {
 	}
 
 	fromVersion := args[1]
-	keys := newVersionKeyResolver(client, project)
+	keys := newVersionKeyResolver(client, project, opts.versionKeyOptions)
 
 	fromPlain, err := fetchAndDecryptVersion(cmd.Context(), keys, fromVersion)
 	if err != nil {
@@ -365,7 +410,7 @@ func runSecretDiff(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("%s: %w", toLabel, err)
 	}
 
-	printSecretDiff(fromVersion, toLabel, fromMap, toMap, diffShowValues)
+	printSecretDiff(fromVersion, toLabel, fromMap, toMap, opts.showValues)
 	return nil
 }
 
@@ -416,12 +461,12 @@ func printSecretDiff(fromLabel, toLabel string, from, to map[string]string, show
 	}
 }
 
-func runSecretRestore(cmd *cobra.Command, args []string) error {
+func runSecretRestore(cmd *cobra.Command, opts *restoreOptions, args []string) error {
 	printActiveIdentity()
 
 	versionID := args[0]
 
-	if !restoreForce {
+	if !opts.force {
 		confirmed, confirmErr := ui.Confirm(
 			fmt.Sprintf("Restore version %s? The current value is preserved as a new version, then overwritten.", versionID),
 			false,
@@ -457,7 +502,7 @@ func runSecretRestore(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runSecretPurge(cmd *cobra.Command, args []string) error {
+func runSecretPurge(cmd *cobra.Command, opts *purgeOptions, args []string) error {
 	printActiveIdentity()
 
 	project, target, environment, err := parseSecretPath(args[0])
@@ -467,14 +512,14 @@ func runSecretPurge(cmd *cobra.Command, args []string) error {
 
 	scope := "level"
 	target2, environment2 := target, environment
-	if purgeProjectAll {
+	if opts.projectWide {
 		scope = resourceProject
 		target2, environment2 = "", ""
 	}
 
-	if !purgeForce {
+	if !opts.force {
 		what := fmt.Sprintf("the version history at %q", args[0])
-		if purgeProjectAll {
+		if opts.projectWide {
 			what = fmt.Sprintf("ALL version history for project %q", project)
 		}
 		confirmed, confirmErr := ui.Confirm(
@@ -491,7 +536,7 @@ func runSecretPurge(cmd *cobra.Command, args []string) error {
 
 		// Project-wide purge is the most destructive operation here: require the
 		// project name to be typed back, mirroring the web's typed confirmation.
-		if purgeProjectAll {
+		if opts.projectWide {
 			typed, terr := ui.Input(fmt.Sprintf("Type the project name (%s) to confirm", project), "", nil)
 			if terr != nil {
 				return terr

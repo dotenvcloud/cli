@@ -184,21 +184,18 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("encrypt=false on a client-managed project is blocked", func(t *testing.T) {
-		origEnc, origKey := pushEncrypt, pushClientKey
-		t.Cleanup(func() { pushEncrypt, pushClientKey = origEnc, origKey })
-		pushEncrypt = false
-		pushClientKey = ""
+		opts := newPushOptions()
+		opts.encrypt = false
 		_ = captureUI(t)
 		client := newEncKeyServer(t, true, "")
-		_, _, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		_, _, err := resolvePushEncryptionKey(ctx, client, opts, "test-project")
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "plaintext")
 	})
 
 	t.Run("encrypt=false is refused when the project's key cannot be read", func(t *testing.T) {
-		origEnc := pushEncrypt
-		t.Cleanup(func() { pushEncrypt = origEnc })
-		pushEncrypt = false
+		opts := newPushOptions()
+		opts.encrypt = false
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
@@ -207,31 +204,28 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		t.Cleanup(srv.Close)
 		client := dotenv.NewClient(dotenv.WithBaseURL(srv.URL), dotenv.WithAPIKey("k"), dotenv.WithOrganization("o"))
 
-		_, _, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		_, _, err := resolvePushEncryptionKey(ctx, client, opts, "test-project")
 		require.ErrorContains(t, err, "failed to read the project's encryption key")
 	})
 
 	t.Run("encrypt=false on a server-managed project returns an empty key", func(t *testing.T) {
-		origEnc := pushEncrypt
-		t.Cleanup(func() { pushEncrypt = origEnc })
-		pushEncrypt = false
+		opts := newPushOptions()
+		opts.encrypt = false
 		client := newEncKeyServer(t, false, "serverkey")
-		got, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		got, proof, err := resolvePushEncryptionKey(ctx, client, opts, "test-project")
 		require.NoError(t, err)
 		require.Nil(t, got)
 		require.Empty(t, proof)
 	})
 
 	t.Run("client-managed push derives the key proof from the descriptor params", func(t *testing.T) {
-		origEnc, origKey := pushEncrypt, pushClientKey
-		t.Cleanup(func() { pushEncrypt, pushClientKey = origEnc, origKey })
-		pushEncrypt = true
-		pushClientKey = filepath.Join(t.TempDir(), "client.key")
-		require.NoError(t, os.WriteFile(pushClientKey, []byte(testClientKey), 0o600))
+		opts := newPushOptions()
+		opts.clientKey = filepath.Join(t.TempDir(), "client.key")
+		require.NoError(t, os.WriteFile(opts.clientKey, []byte(testClientKey), 0o600))
 		_ = captureUI(t)
 		client := newEncKeyServer(t, true, "")
 
-		c, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		c, proof, err := resolvePushEncryptionKey(ctx, client, opts, "test-project")
 		require.NoError(t, err)
 		requireSaltedCipher(t, c, testClientKey)
 

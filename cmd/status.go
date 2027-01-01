@@ -10,15 +10,17 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var statusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show current account and organization status",
-	Long: `Display the current authentication status, including:
+func newStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show current account and organization status",
+		Long: `Display the current authentication status, including:
 - Current account name and type
 - Current organization
 - Token expiry (for OAuth)
 - Last used timestamp`,
-	RunE: runStatus,
+		RunE: runStatus,
+	}
 }
 
 func runStatus(_ *cobra.Command, _ []string) error {

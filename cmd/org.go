@@ -14,20 +14,28 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	orgListFormat string
-	orgNoRefresh  bool
-)
+func newOrgCmd() *cobra.Command {
+	noRefresh := false
+	format := formatTable
+	refresh := func(cmd *cobra.Command, _ []string) error {
+		if !noRefresh {
+			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
+				ui.PrintWarningf("Could not refresh organizations: %v", err)
+				// Continue anyway with cached data
+			}
+		}
+		return nil
+	}
 
-var orgCmd = &cobra.Command{
-	Use:     "org",
-	Aliases: []string{"orgs", resourceOrganization, resourceOrganizations},
-	Short:   "Manage organizations within accounts",
-	Long: `Manage organizations for the current account.
+	orgCmd := &cobra.Command{
+		Use:     "org",
+		Aliases: []string{"orgs", resourceOrganization, resourceOrganizations},
+		Short:   "Manage organizations within accounts",
+		Long: `Manage organizations for the current account.
 
 For OAuth accounts, you can switch between multiple organizations.
 For API key accounts, only the single organization is available.`,
-	Example: `  # List organizations for current account
+		Example: `  # List organizations for current account
   dotenv org list
 
   # Switch to a different organization
@@ -35,75 +43,60 @@ For API key accounts, only the single organization is available.`,
 
   # Refresh organization list
   dotenv org refresh`,
-}
+	}
 
-var orgListCmd = &cobra.Command{
-	Use:   subcommandList,
-	Short: "List organizations for the current account",
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		if !orgNoRefresh {
-			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-				ui.PrintWarningf("Could not refresh organizations: %v", err)
-				// Continue anyway with cached data
-			}
-		}
-		return nil
-	},
-	RunE: runOrgList,
-}
+	orgListCmd := &cobra.Command{
+		Use:     subcommandList,
+		Short:   "List organizations for the current account",
+		PreRunE: refresh,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOrgList(cmd, format, args)
+		},
+	}
 
-var orgUseCmd = &cobra.Command{
-	Use:   "use [organization]",
-	Short: "Switch to a different organization",
-	Long: `Switch to a different organization within the current account.
+	orgUseCmd := &cobra.Command{
+		Use:   "use [organization]",
+		Short: "Switch to a different organization",
+		Long: `Switch to a different organization within the current account.
 
 You can specify the organization by its name or ULID.
 If no organization is specified, an interactive selection will be shown.`,
-	Args: cobra.MaximumNArgs(1),
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		if !orgNoRefresh {
-			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-				ui.PrintWarningf("Could not refresh organizations: %v", err)
-				// Continue anyway with cached data
-			}
-		}
-		return nil
-	},
-	RunE: runOrgUse,
-}
+		Args:    cobra.MaximumNArgs(1),
+		PreRunE: refresh,
+		RunE:    runOrgUse,
+	}
 
-var orgRefreshCmd = &cobra.Command{
-	Use:   subcommandRefresh,
-	Short: "Refresh the organization list",
-	Long: `Refresh the organization list for the current account.
+	orgRefreshCmd := &cobra.Command{
+		Use:   subcommandRefresh,
+		Short: "Refresh the organization list",
+		Long: `Refresh the organization list for the current account.
 
 This fetches the latest organizations from the API and updates
 the local cache.`,
-	RunE: runOrgRefresh,
-}
-var orgShowCmd = &cobra.Command{
-	Use:   "show",
-	Short: "Show current organization details",
-	RunE:  runOrgShow,
-}
+		RunE: runOrgRefresh,
+	}
+	orgShowCmd := &cobra.Command{
+		Use:   "show",
+		Short: "Show current organization details",
+		RunE:  runOrgShow,
+	}
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
 	orgCmd.AddCommand(orgListCmd)
 	orgCmd.AddCommand(orgUseCmd)
 	orgCmd.AddCommand(orgRefreshCmd)
 	orgCmd.AddCommand(orgShowCmd)
 
 	// Add format flag to list command
-	orgListCmd.Flags().StringVarP(&orgListFormat, "format", "f", "table",
+	orgListCmd.Flags().StringVarP(&format, "format", "f", format,
 		"Output format: table, json, yaml")
 
 	// Add no-refresh flag to commands that support auto-refresh
-	orgCmd.PersistentFlags().BoolVar(&orgNoRefresh, "no-refresh", false,
+	orgCmd.PersistentFlags().BoolVar(&noRefresh, "no-refresh", noRefresh,
 		"Skip automatic organization refresh")
+	return orgCmd
 }
 
-func runOrgList(cmd *cobra.Command, _ []string) error {
+func runOrgList(cmd *cobra.Command, format string, _ []string) error {
 	// Display account/org info
 	if err := displayAccountInfo(); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
@@ -130,7 +123,7 @@ func runOrgList(cmd *cobra.Command, _ []string) error {
 		return nil
 	}
 
-	return renderOrgList(orgs, orgListFormat)
+	return renderOrgList(orgs, format)
 }
 
 func runOrgUse(_ *cobra.Command, args []string) error {

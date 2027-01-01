@@ -129,11 +129,11 @@ func TestListAllGolden(t *testing.T) {
 			"- type: Project\n  path: p3\n  name: Project Three\n\n"+
 			"- type: Target\n  path: p3/t3\n  name: Target Three\n\n"+
 			"- type: Project\n  path: p4\n  name: Project Four\n\n",
-			runWithStdout(t, "list", "all", "--paths=false", "--format", "yaml"))
+			runWithStdout(t, "list", "all", "--format", "yaml"))
 	})
 
 	t.Run("json", func(t *testing.T) {
-		out := runWithStdout(t, "list", "all", "--paths=false", "--format", "json")
+		out := runWithStdout(t, "list", "all", "--format", "json")
 		require.True(t, strings.HasPrefix(out, identity+warnings), out)
 		var rows []map[string]any
 		require.NoError(t, json.Unmarshal([]byte(strings.TrimPrefix(out, identity+warnings)), &rows))
@@ -145,7 +145,7 @@ func TestListAllGolden(t *testing.T) {
 	})
 
 	t.Run("table", func(t *testing.T) {
-		out := runWithStdout(t, "list", "all", "--paths=false", "--format", "table")
+		out := runWithStdout(t, "list", "all")
 		require.True(t, strings.HasPrefix(out, identity+warnings), out)
 		for _, row := range []string{pathE1, nameE1, "3 secrets", descT1, nameP4} {
 			require.Contains(t, out, row)
@@ -164,4 +164,13 @@ func TestExploreWarnsAboutChildrenThatFailedToLoad(t *testing.T) {
 	out, _ := runCapturingStdout(t, "explore")
 	require.Contains(t, out, "! Failed to fetch targets for p2: "+targetsFailure+"\n")
 	require.Contains(t, out, "! Failed to fetch environments for p3/t3: "+envsFailure+"\n")
+}
+
+func TestEveryRootMapsAPIErrors(t *testing.T) {
+	_, first := runCapturingStdout(t, "list", "targets", slugP2)
+	_, second := runCapturingStdout(t, "list", "targets", slugP2)
+	for _, err := range []error{first, second} {
+		require.Error(t, err)
+		require.NotContains(t, err.Error(), "failed to list targets")
+	}
 }

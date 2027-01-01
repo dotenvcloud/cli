@@ -30,7 +30,7 @@ func TestAPIKeyAbilitiesMatchServer(t *testing.T) {
 }
 
 func TestAPIKeysCreateHelpListsServerAbilities(t *testing.T) {
-	listed := regexp.MustCompile(`(?m)^\s+(\S+)\s{2,}`).FindAllStringSubmatch(apikeysCreateCmd.Long, -1)
+	listed := regexp.MustCompile(`(?m)^\s+(\S+)\s{2,}`).FindAllStringSubmatch(newAPIKeysCreateCmd().Long, -1)
 	names := make([]string, 0, len(listed))
 	for _, m := range listed {
 		names = append(names, m[1])
@@ -39,7 +39,7 @@ func TestAPIKeysCreateHelpListsServerAbilities(t *testing.T) {
 }
 
 func TestAPIKeysExampleUsesServerAbilities(t *testing.T) {
-	m := regexp.MustCompile(`--abilities="([^"]+)"`).FindStringSubmatch(apikeysCmd.Example)
+	m := regexp.MustCompile(`--abilities="([^"]+)"`).FindStringSubmatch(newAPIKeysCmd().Example)
 	if assert.Len(t, m, 2) {
 		for _, a := range regexp.MustCompile(`,`).Split(m[1], -1) {
 			assert.Contains(t, serverAPIKeyAbilities, a)

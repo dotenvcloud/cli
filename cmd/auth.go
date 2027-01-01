@@ -14,42 +14,37 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var authCmd = &cobra.Command{
-	Use:   "auth",
-	Short: "Authentication management",
-	Long:  `Manage authentication and view authentication information.`,
+func newAuthCmd() *cobra.Command {
+	authCmd := &cobra.Command{
+		Use:   "auth",
+		Short: "Authentication management",
+		Long:  `Manage authentication and view authentication information.`,
 
-	Example: `  # Show current user info
+		Example: `  # Show current user info
   dotenv auth info
 
   # Show user info with organization details
   dotenv auth info --verbose`,
-}
+	}
 
-// Subcommands
-var authInfoCmd *cobra.Command
-
-// Flags
-var authInfoVerbose bool
-
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	// Info command
-	authInfoCmd = &cobra.Command{
+	verbose := false
+	authInfoCmd := &cobra.Command{
 		Use:   "info",
 		Short: "Show authenticated user information",
 		Long: `Display information about the currently authenticated user
 including their name, email, and organization memberships.`,
-		RunE: runAuthInfo,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAuthInfo(cmd, verbose, args)
+		},
 	}
-	authInfoCmd.Flags().BoolVarP(&authInfoVerbose, "verbose", "v", false,
+	authInfoCmd.Flags().BoolVarP(&verbose, "verbose", "v", verbose,
 		"show detailed information including organization permissions")
 
-	// Add subcommands
 	authCmd.AddCommand(authInfoCmd)
+	return authCmd
 }
 
-func runAuthInfo(cmd *cobra.Command, _ []string) error {
+func runAuthInfo(cmd *cobra.Command, verbose bool, _ []string) error {
 	client, err := getAPIClient()
 	if err != nil {
 		return err
@@ -74,7 +69,7 @@ func runAuthInfo(cmd *cobra.Command, _ []string) error {
 	}
 
 	printUserInfo(user)
-	printOrganizations(organizations)
+	printOrganizations(organizations, verbose)
 	printAuthType()
 	return nil
 }
@@ -100,7 +95,7 @@ func printUserInfo(user *dotenv.User) {
 	fmt.Printf("Created:  %s\n", user.CreatedAt.Format("2006-01-02"))
 }
 
-func printOrganizations(organizations []*dotenv.UserOrganization) {
+func printOrganizations(organizations []*dotenv.UserOrganization, verbose bool) {
 	if len(organizations) == 0 {
 		fmt.Println()
 		ui.PrintWarningf("No organization memberships found")
@@ -111,7 +106,7 @@ func printOrganizations(organizations []*dotenv.UserOrganization) {
 	ui.PrintSuccessf("Organizations")
 	fmt.Println(strings.Repeat("─", 40))
 
-	if authInfoVerbose {
+	if verbose {
 		w := tabwriter.NewWriter(ui.Stdout, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "NAME\tULID\tROLE\tID\tJOINED")
 		fmt.Fprintln(w, "────\t────\t────\t──\t──────")

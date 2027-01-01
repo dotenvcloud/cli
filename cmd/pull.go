@@ -24,21 +24,27 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	pullOutput    string
-	pullResolve   bool
-	pullFormat    string
-	pullClientKey string
-	pullDecrypt   bool
-	pullQuiet     bool
-	pullMerge     bool
-	pullLevelOnly bool
-)
+type pullOptions struct {
+	output    string
+	resolve   bool
+	format    string
+	clientKey string
+	decrypt   bool
+	quiet     bool
+	merge     bool
+	levelOnly bool
+}
 
-var pullCmd = &cobra.Command{
-	Use:   "pull [project]/[target]/[environment]",
-	Short: "Pull secrets from DotEnv",
-	Long: `Pull secrets from DotEnv with support for hierarchical inheritance
+func newPullOptions() *pullOptions {
+	return &pullOptions{format: formatENV, decrypt: true, merge: true}
+}
+
+func newPullCmd() *cobra.Command {
+	opts := newPullOptions()
+	c := &cobra.Command{
+		Use:   "pull [project]/[target]/[environment]",
+		Short: "Pull secrets from DotEnv",
+		Long: `Pull secrets from DotEnv with support for hierarchical inheritance
 and client-side encryption.
 
 The hierarchy follows the pattern:
@@ -47,7 +53,7 @@ The hierarchy follows the pattern:
 Variables are inherited from parent levels and can be overridden
 at more specific levels.`,
 
-	Example: `  # Pull all secrets for a project
+		Example: `  # Pull all secrets for a project
   dotenv pull myproject
 
   # Pull secrets for specific environment
@@ -65,41 +71,43 @@ at more specific levels.`,
   # Export as JSON
   dotenv pull myproject --format=json`,
 
-	Args: cobra.ExactArgs(1),
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		// Try to refresh organizations if needed
-		if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-			// Don't fail the command, just warn
-			ui.PrintWarningf("Could not refresh organizations: %v", err)
-		}
-		return nil
-	},
-	RunE: runPull,
-}
+		Args: cobra.ExactArgs(1),
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Try to refresh organizations if needed
+			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
+				// Don't fail the command, just warn
+				ui.PrintWarningf("Could not refresh organizations: %v", err)
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPull(cmd, opts, args)
+		},
+		ValidArgsFunction: resourcePathCompletion,
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	pullCmd.Flags().StringVarP(&pullOutput, "output", "o", "",
+	c.Flags().StringVarP(&opts.output, "output", "o", opts.output,
 		"output to file instead of stdout")
-	pullCmd.Flags().BoolVarP(&pullResolve, "resolve", "r", false,
+	c.Flags().BoolVarP(&opts.resolve, "resolve", "r", opts.resolve,
 		"resolve variable interpolation")
-	pullCmd.Flags().StringVarP(&pullFormat, "format", "f", "env",
+	c.Flags().StringVarP(&opts.format, "format", "f", opts.format,
 		"output format (env, json, yaml, shell, dockerfile)")
-	pullCmd.Flags().StringVar(&pullClientKey, "client-key", "",
+	c.Flags().StringVar(&opts.clientKey, "client-key", opts.clientKey,
 		"path to a client encryption key file")
-	pullCmd.Flags().BoolVar(&pullDecrypt, "decrypt", true,
+	c.Flags().BoolVar(&opts.decrypt, "decrypt", opts.decrypt,
 		"decrypt secrets (disable for raw encrypted values)")
-	pullCmd.Flags().BoolVarP(&pullQuiet, "quiet", "q", false,
+	c.Flags().BoolVarP(&opts.quiet, "quiet", "q", opts.quiet,
 		"suppress output (exit code only)")
-	pullCmd.Flags().BoolVarP(&pullMerge, "merge", "m", true,
+	c.Flags().BoolVarP(&opts.merge, "merge", "m", opts.merge,
 		"merge secrets from all hierarchy levels (default: true)")
-	pullCmd.Flags().BoolVar(&pullLevelOnly, "level-only", false,
+	c.Flags().BoolVar(&opts.levelOnly, "level-only", opts.levelOnly,
 		"only show secrets from the specified level, not merged with parent levels")
+	return c
 }
 
-func runPull(cmd *cobra.Command, args []string) error {
-	if pullLevelOnly {
-		pullMerge = false
+func runPull(cmd *cobra.Command, opts *pullOptions, args []string) error {
+	if opts.levelOnly {
+		opts.merge = false
 	}
 
 	printActiveIdentity()
@@ -114,31 +122,31 @@ func runPull(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if !pullQuiet {
+	if !opts.quiet {
 		ui.PrintInfof("Pulling secrets from %s...", args[0])
 	}
 
-	values, err := fetchAndProcessSecrets(cmd.Context(), client, projectSlug, targetSlug, environmentSlug)
+	values, err := fetchAndProcessSecrets(cmd.Context(), client, opts, projectSlug, targetSlug, environmentSlug)
 	if err != nil {
 		return err
 	}
 	if len(values) == 0 {
-		if !pullQuiet {
+		if !opts.quiet {
 			ui.PrintWarningf("No secrets found")
 		}
 		return nil
 	}
 
-	if pullResolve {
-		values = resolveInterpolation(values)
+	if opts.resolve {
+		values = resolveInterpolation(values, opts.quiet)
 	}
 
-	output, err := formatSecrets(values, pullFormat)
+	output, err := formatSecrets(values, opts.format)
 	if err != nil {
-		return fmt.Errorf("failed to format secrets as %s: %w", pullFormat, err)
+		return fmt.Errorf("failed to format secrets as %s: %w", opts.format, err)
 	}
 
-	return writePullOutput(cmd, output)
+	return writePullOutput(cmd, opts, output)
 }
 
 func parsePullPath(path string) (projectSlug, targetSlug, environmentSlug string, err error) {
@@ -157,15 +165,15 @@ func parsePullPath(path string) (projectSlug, targetSlug, environmentSlug string
 }
 
 func fetchAndProcessSecrets(
-	ctx context.Context, client *dotenv.Client,
+	ctx context.Context, client *dotenv.Client, opts *pullOptions,
 	projectSlug, targetSlug, environmentSlug string,
 ) (map[string]string, error) {
 	path := secrets.Path{Project: projectSlug, Target: targetSlug, Environment: environmentSlug}
 	values, err := secrets.Pull(ctx, client, path, secrets.PullOptions{
-		Merge:   pullMerge,
-		Decrypt: pullDecrypt,
+		Merge:   opts.merge,
+		Decrypt: opts.decrypt,
 		Key: func() (secrets.Decrypter, error) {
-			rk, err := resolveEncryptionKey(ctx, client, projectSlug, pullClientKey, promptForClientKey)
+			rk, err := resolveEncryptionKey(ctx, client, projectSlug, opts.clientKey, promptForClientKey)
 			if err != nil {
 				return nil, err
 			}
@@ -178,11 +186,11 @@ func fetchAndProcessSecrets(
 	return values, nil
 }
 
-func resolveInterpolation(values map[string]string) map[string]string {
+func resolveInterpolation(values map[string]string, quiet bool) map[string]string {
 	interpolator := interpolation.NewInterpolator(values, nil)
 	resolved, interpErr := interpolator.InterpolateMap(values)
 	if interpErr != nil {
-		if !pullQuiet {
+		if !quiet {
 			ui.PrintWarningf("Failed to resolve some variables: %v", interpErr)
 		}
 		return values
@@ -190,9 +198,9 @@ func resolveInterpolation(values map[string]string) map[string]string {
 	return resolved
 }
 
-func writePullOutput(cmd *cobra.Command, output string) error {
-	if pullOutput == "" {
-		if !pullQuiet {
+func writePullOutput(cmd *cobra.Command, opts *pullOptions, output string) error {
+	if opts.output == "" {
+		if !opts.quiet {
 			out := cmd.OutOrStdout()
 			fmt.Fprintln(out)
 			fmt.Fprint(out, output)
@@ -200,13 +208,13 @@ func writePullOutput(cmd *cobra.Command, output string) error {
 		return nil
 	}
 
-	path := filepath.Clean(pullOutput)
+	path := filepath.Clean(opts.output)
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("failed to create directory '%s': %w", dir, err)
 	}
 
-	if err := backupExistingFile(path); err != nil {
+	if err := backupExistingFile(path, opts.quiet); err != nil {
 		return err
 	}
 
@@ -216,17 +224,17 @@ func writePullOutput(cmd *cobra.Command, output string) error {
 	if err := os.WriteFile(path, []byte(output), 0o600); err != nil {
 		return fmt.Errorf("failed to write secrets to file '%s': %w", path, err)
 	}
-	if !pullQuiet {
+	if !opts.quiet {
 		ui.PrintSuccessf("Secrets written to %s", path)
 	}
 	return nil
 }
 
-func backupExistingFile(path string) error {
+func backupExistingFile(path string, quiet bool) error {
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	if !pullQuiet {
+	if !quiet {
 		confirm, err := ui.Confirm(fmt.Sprintf("File %s exists. Create a backup first?", path), true)
 		if err != nil {
 			return fmt.Errorf("failed to get user confirmation for backup: %w", err)
@@ -239,7 +247,7 @@ func backupExistingFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to create backup of '%s': %w", path, err)
 	}
-	if !pullQuiet {
+	if !quiet {
 		ui.PrintInfof("Created backup at %s", backupPath)
 	}
 	return nil

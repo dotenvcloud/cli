@@ -2,9 +2,10 @@ package cmd
 
 // Output format constants shared across list / org / pull / push commands.
 const (
-	formatJSON = "json"
-	formatYAML = "yaml"
-	formatENV  = "env"
+	formatJSON  = "json"
+	formatYAML  = "yaml"
+	formatENV   = "env"
+	formatTable = "table"
 )
 
 // Resource type constants used in error handling and CLI argument switches.

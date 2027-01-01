@@ -10,64 +10,71 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var environmentCmd = &cobra.Command{
-	Use:     resourceEnvironment,
-	Aliases: []string{aliasEnv},
-	Short:   "Manage environments within a target",
-	Long:    `Create, update and delete environments. Use 'dotenv list environments <project>/<target>' to view them.`,
-	Example: `  dotenv environment create my-app production api --status production
-  dotenv environment update my-app production api --name "API"
-  dotenv environment delete my-app production api`,
+type environmentCreateOptions struct {
+	status      string
+	description string
 }
 
-var (
-	environmentCreateCmd *cobra.Command
-	environmentUpdateCmd *cobra.Command
-	environmentDeleteCmd *cobra.Command
-)
+type environmentUpdateOptions struct {
+	name        string
+	status      string
+	description string
+	slug        string
+}
 
-var (
-	environmentDescription string
-	environmentName        string
-	environmentNewSlug     string
-	environmentStatus      string
-	environmentForce       bool
-)
+func newEnvironmentCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:     resourceEnvironment,
+		Aliases: []string{aliasEnv},
+		Short:   "Manage environments within a target",
+		Long:    `Create, update and delete environments. Use 'dotenv list environments <project>/<target>' to view them.`,
+		Example: `  dotenv environment create my-app production api --status production
+  dotenv environment update my-app production api --name "API"
+  dotenv environment delete my-app production api`,
+	}
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	environmentCreateCmd = &cobra.Command{
+	create := &environmentCreateOptions{}
+	createCmd := &cobra.Command{
 		Use:   "create [project] [target] [name]",
 		Short: "Create an environment",
 		Args:  cobra.ExactArgs(3),
-		RunE:  runEnvironmentCreate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runEnvironmentCreate(cmd, create, args)
+		},
 	}
-	environmentCreateCmd.Flags().StringVar(&environmentStatus, "status", "", "status (production, staging, development, local)")
-	environmentCreateCmd.Flags().StringVar(&environmentDescription, "description", "", "environment description")
+	createCmd.Flags().StringVar(&create.status, "status", create.status, "status (production, staging, development, local)")
+	createCmd.Flags().StringVar(&create.description, "description", create.description, "environment description")
 
-	environmentUpdateCmd = &cobra.Command{
+	update := &environmentUpdateOptions{}
+	updateCmd := &cobra.Command{
 		Use:   "update [project] [target] [environment]",
 		Short: "Update an environment",
 		Args:  cobra.ExactArgs(3),
-		RunE:  runEnvironmentUpdate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runEnvironmentUpdate(cmd, update, args)
+		},
 	}
-	environmentUpdateCmd.Flags().StringVar(&environmentName, "name", "", "new environment name")
-	environmentUpdateCmd.Flags().StringVar(&environmentStatus, "status", "", "new status")
-	environmentUpdateCmd.Flags().StringVar(&environmentDescription, "description", "", "new description")
-	environmentUpdateCmd.Flags().StringVar(&environmentNewSlug, "slug", "", "new slug")
+	updateCmd.Flags().StringVar(&update.name, "name", update.name, "new environment name")
+	updateCmd.Flags().StringVar(&update.status, "status", update.status, "new status")
+	updateCmd.Flags().StringVar(&update.description, "description", update.description, "new description")
+	updateCmd.Flags().StringVar(&update.slug, "slug", update.slug, "new slug")
 
-	environmentDeleteCmd = &cobra.Command{
+	force := false
+	deleteCmd := &cobra.Command{
 		Use:   "delete [project] [target] [environment]",
 		Short: "Delete an environment and all of its secrets",
 		Args:  cobra.ExactArgs(3),
-		RunE:  runEnvironmentDelete,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runEnvironmentDelete(cmd, force, args)
+		},
 	}
-	environmentDeleteCmd.Flags().BoolVarP(&environmentForce, "force", "f", false, "skip the confirmation prompt")
+	deleteCmd.Flags().BoolVarP(&force, "force", "f", force, "skip the confirmation prompt")
 
-	environmentCmd.AddCommand(environmentCreateCmd, environmentUpdateCmd, environmentDeleteCmd)
+	c.AddCommand(createCmd, updateCmd, deleteCmd)
+	return c
 }
 
-func runEnvironmentCreate(cmd *cobra.Command, args []string) error {
+func runEnvironmentCreate(cmd *cobra.Command, opts *environmentCreateOptions, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
@@ -76,8 +83,8 @@ func runEnvironmentCreate(cmd *cobra.Command, args []string) error {
 
 	env, resp, err := client.Environments.Create(cmd.Context(), args[0], args[1], &dotenv.Environment{
 		Name:        args[2],
-		Status:      environmentStatus,
-		Description: environmentDescription,
+		Status:      opts.status,
+		Description: opts.description,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -90,7 +97,7 @@ func runEnvironmentCreate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runEnvironmentUpdate(cmd *cobra.Command, args []string) error {
+func runEnvironmentUpdate(cmd *cobra.Command, opts *environmentUpdateOptions, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
@@ -98,10 +105,10 @@ func runEnvironmentUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	env, resp, err := client.Environments.Update(cmd.Context(), args[0], args[1], args[2], &dotenv.Environment{
-		Name:        environmentName,
-		Status:      environmentStatus,
-		Description: environmentDescription,
-		Slug:        environmentNewSlug,
+		Name:        opts.name,
+		Status:      opts.status,
+		Description: opts.description,
+		Slug:        opts.slug,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -114,14 +121,14 @@ func runEnvironmentUpdate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runEnvironmentDelete(cmd *cobra.Command, args []string) error {
+func runEnvironmentDelete(cmd *cobra.Command, force bool, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
 		return err
 	}
 
-	if !environmentForce {
+	if !force {
 		confirmed, confirmErr := ui.Confirm(
 			fmt.Sprintf("Delete environment %q in %s/%s and ALL its secrets? This cannot be undone.", args[2], args[0], args[1]),
 			false,

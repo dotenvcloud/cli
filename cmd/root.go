@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -21,14 +20,17 @@ import (
 )
 
 var (
-	cfgFile         string
-	debug           bool
-	quiet           bool
-	noColor         bool
-	globalAPIKey    string
+	cfgFile         string // read by initConfig through cobra.OnInitialize
 	telemetryClient *telemetry.Client
 	commandStart    time.Time
 )
+
+type rootOptions struct {
+	debug   bool
+	quiet   bool
+	noColor bool
+	apiKey  string
+}
 
 // rootCmd represents the base command
 var rootCmd *cobra.Command
@@ -36,12 +38,7 @@ var rootCmd *cobra.Command
 // NewRootCommand creates a new root command instance.
 // This is useful for testing as it returns a fresh command tree.
 func NewRootCommand() *cobra.Command {
-	// Reset flag-bound module vars to their defaults so back-to-back tests
-	// don't inherit state from a previous invocation. cobra's flag defaults
-	// are set in each subcommand's init(), which only runs once for the
-	// process, so we restore the documented zero/default state here.
-	resetCommandState()
-
+	opts := &rootOptions{}
 	cmd := &cobra.Command{
 		Use:   "dotenv",
 		Short: "DotEnv CLI - Secure environment variable management",
@@ -61,17 +58,17 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 			}
 
 			// Disable color if requested
-			if noColor {
+			if opts.noColor {
 				color.NoColor = true
 			}
 
 			// Set debug mode
-			if debug {
+			if opts.debug {
 				viper.Set(flagDebug, true)
 			}
 
 			// Set quiet mode
-			if quiet {
+			if opts.quiet {
 				viper.Set(flagQuiet, true)
 			}
 
@@ -95,13 +92,13 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 	// Setup persistent flags
 	cmd.PersistentFlags().StringVar(&cfgFile, "config", "",
 		"config file (default is $HOME/.dotenv/config.yaml)")
-	cmd.PersistentFlags().BoolVar(&debug, flagDebug, false,
+	cmd.PersistentFlags().BoolVar(&opts.debug, flagDebug, opts.debug,
 		"enable debug output")
-	cmd.PersistentFlags().BoolVar(&quiet, flagQuiet, false,
+	cmd.PersistentFlags().BoolVar(&opts.quiet, flagQuiet, opts.quiet,
 		"suppress non-error output")
-	cmd.PersistentFlags().BoolVar(&noColor, "no-color", false,
+	cmd.PersistentFlags().BoolVar(&opts.noColor, "no-color", opts.noColor,
 		"disable colored output")
-	cmd.PersistentFlags().StringVar(&globalAPIKey, "api-key", "",
+	cmd.PersistentFlags().StringVar(&opts.apiKey, "api-key", opts.apiKey,
 		"API key for authentication (overrides account system)")
 
 	// Bind flags to viper
@@ -117,41 +114,36 @@ For more information, visit: https://dotenv.cloud/docs/cli`,
 
 	// Add all commands
 	cmd.AddCommand(
-		initCmd,
-		loginCmd,
-		pullCmd,
-		pushCmd,
-		listCmd,
-		exportCmd,
-		accountCmd, // New account management
-		logoutCmd,  // Log out (revoke token + remove account)
-		orgCmd,     // Updated org management
-		statusCmd,  // New status command
-		refreshCmd,
-		updateCmd,
-		versionCmd,
-		treeCmd,        // New tree command
-		exploreCmd,     // New explore command
-		pathCmd,        // New path command
-		apikeysCmd,     // API key management
-		authCmd,        // Auth info and management
-		projectCmd,     // Project create/update/delete
-		targetCmd,      // Target create/update/delete
-		environmentCmd, // Environment create/update/delete
-		secretCmd,      // Secret delete-level + version history
-		keyCmd,         // Encryption key history/management
-		completionCmd,  // Shell completion support
+		newInitCmd(),
+		newLoginCmd(),
+		newPullCmd(),
+		newPushCmd(),
+		newListCmd(),
+		newExportCmd(),
+		newAccountCmd(), // New account management
+		newLogoutCmd(),  // Log out (revoke token + remove account)
+		newOrgCmd(),     // Updated org management
+		newStatusCmd(),  // New status command
+		newRefreshCmd(),
+		newUpdateCmd(),
+		newVersionCmd(),
+		newTreeCmd(),        // New tree command
+		newExploreCmd(),     // New explore command
+		newPathCmd(),        // New path command
+		newAPIKeysCmd(),     // API key management
+		newAuthCmd(),        // Auth info and management
+		newProjectCmd(),     // Project create/update/delete
+		newTargetCmd(),      // Target create/update/delete
+		newEnvironmentCmd(), // Environment create/update/delete
+		newSecretCmd(),      // Secret delete-level + version history
+		newKeyCmd(),         // Encryption key history/management
+		newCompletionCmd(),  // Shell completion support
 	)
 
-	// Register shell completion functions after all commands are added
-	registerResourcePathCompletions()
-
-	mapAPIErrorsOnce.Do(func() { mapAPIErrors(cmd) })
+	mapAPIErrors(cmd)
 
 	return cmd
 }
-
-var mapAPIErrorsOnce sync.Once
 
 // mapAPIErrors routes every command's error through HandleAPIError, so an API
 // failure reads the same whichever command hit it.
@@ -302,43 +294,6 @@ func initTelemetry() {
 	// Create telemetry client
 	telemetryClient = telemetry.NewClient(sdkClient, analyticsID)
 	telemetryClient.SetEnabled(true)
-}
-
-// resetCommandState restores module-level flag-bound vars to their declared
-// defaults. Called at the top of NewRootCommand so tests that build a fresh
-// root start from the canonical state, not whatever the previous test left.
-func resetCommandState() {
-	// Restore ui sinks in case a prior test swapped them.
-	ui.Stdout = os.Stdout
-	ui.Stderr = os.Stderr
-
-	cfgFile = ""
-	debug = false
-	quiet = false
-	noColor = false
-	globalAPIKey = ""
-
-	pullOutput = ""
-	pullResolve = false
-	pullFormat = formatENV
-	pullClientKey = ""
-	pullDecrypt = true
-	pullQuiet = false
-	pullMerge = true
-	pullLevelOnly = false
-
-	pushProject = ""
-	pushTarget = ""
-	pushEnvironment = ""
-	pushForce = false
-	pushClientKey = ""
-	pushEncrypt = true
-
-	projectClientKey = ""
-	keyCurrentClient = ""
-	keyOldKeys = nil
-	versionClientKey = ""
-	versionOldKeys = nil
 }
 
 // generateAnalyticsID generates a new anonymous analytics ID. A random UUID

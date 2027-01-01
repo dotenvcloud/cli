@@ -13,20 +13,26 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	pushProject     string
-	pushTarget      string
-	pushEnvironment string
-	pushForce       bool
-	pushClientKey   string
-	pushEncrypt     bool
-	pushNoBackup    bool
-)
+type pushOptions struct {
+	project     string
+	target      string
+	environment string
+	force       bool
+	clientKey   string
+	encrypt     bool
+	noBackup    bool
+}
 
-var pushCmd = &cobra.Command{
-	Use:   "push [project]/[target]/[environment] [file]",
-	Short: "Push secrets to DotEnv",
-	Long: `Push secrets to DotEnv from local files with support for
+func newPushOptions() *pushOptions {
+	return &pushOptions{encrypt: true}
+}
+
+func newPushCmd() *cobra.Command {
+	opts := newPushOptions()
+	c := &cobra.Command{
+		Use:   "push [project]/[target]/[environment] [file]",
+		Short: "Push secrets to DotEnv",
+		Long: `Push secrets to DotEnv from local files with support for
 client-side encryption.
 
 The hierarchy follows the pattern:
@@ -35,7 +41,7 @@ The hierarchy follows the pattern:
 Secrets are stored as one encrypted .env blob per level (the inverse of pull).
 You can push to any level of the hierarchy.`,
 
-	Example: `  # Push .env file to specific environment
+		Example: `  # Push .env file to specific environment
   dotenv push myproject/production/api .env
 
   # Push to project level (applies to all targets/environments)
@@ -50,40 +56,42 @@ You can push to any level of the hierarchy.`,
   # Force overwrite existing secrets
   dotenv push myproject/staging .env --force`,
 
-	Args: cobra.RangeArgs(1, 2),
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		// Try to refresh organizations if needed
-		if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-			// Don't fail the command, just warn
-			ui.PrintWarningf("Could not refresh organizations: %v", err)
-		}
-		return nil
-	},
-	RunE: runPush,
-}
+		Args: cobra.RangeArgs(1, 2),
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Try to refresh organizations if needed
+			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
+				// Don't fail the command, just warn
+				ui.PrintWarningf("Could not refresh organizations: %v", err)
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPush(cmd, opts, args)
+		},
+		ValidArgsFunction: pushArgsCompletion,
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	pushCmd.Flags().StringVar(&pushProject, "project", "",
+	c.Flags().StringVar(&opts.project, "project", opts.project,
 		"file containing project-level secrets")
-	pushCmd.Flags().StringVar(&pushTarget, "target", "",
+	c.Flags().StringVar(&opts.target, "target", opts.target,
 		"file containing target-level secrets")
-	pushCmd.Flags().StringVar(&pushEnvironment, "env", "",
+	c.Flags().StringVar(&opts.environment, "env", opts.environment,
 		"file containing environment-level secrets")
-	pushCmd.Flags().BoolVarP(&pushForce, "force", "f", false,
+	c.Flags().BoolVarP(&opts.force, "force", "f", opts.force,
 		"overwrite existing secrets")
-	pushCmd.Flags().StringVar(&pushClientKey, "client-key", "",
+	c.Flags().StringVar(&opts.clientKey, "client-key", opts.clientKey,
 		"path to a client encryption key file")
-	pushCmd.Flags().BoolVar(&pushEncrypt, "encrypt", true,
+	c.Flags().BoolVar(&opts.encrypt, "encrypt", opts.encrypt,
 		"encrypt secrets before pushing")
-	pushCmd.Flags().BoolVar(&pushNoBackup, "no-backup", false,
+	c.Flags().BoolVar(&opts.noBackup, "no-backup", opts.noBackup,
 		"do not record a backup version for this push")
+	return c
 }
 
-func runPush(cmd *cobra.Command, args []string) error {
+func runPush(cmd *cobra.Command, opts *pushOptions, args []string) error {
 	printActiveIdentity()
 
-	projectSlug, targetSlug, environmentSlug, singleFile, err := parsePushArgs(args)
+	projectSlug, targetSlug, environmentSlug, singleFile, err := parsePushArgs(opts, args)
 	if err != nil {
 		return err
 	}
@@ -104,23 +112,23 @@ func runPush(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to verify project '%s' exists: %w", projectSlug, err)
 	}
 
-	c, keyProof, err := resolvePushEncryptionKey(cmd.Context(), client, projectSlug)
+	c, keyProof, err := resolvePushEncryptionKey(cmd.Context(), client, opts, projectSlug)
 	if err != nil {
 		return err
 	}
-	opts := secrets.StoreOptions{KeyProof: keyProof, Force: pushForce, NoBackup: pushNoBackup}
+	store := secrets.StoreOptions{KeyProof: keyProof, Force: opts.force, NoBackup: opts.noBackup}
 	if c != nil {
-		opts.Encrypter = c
+		store.Encrypter = c
 	}
 
 	if singleFile != "" {
 		path := secrets.Path{Project: project.Slug, Target: targetSlug, Environment: environmentSlug}
-		return secrets.StoreLevel(cmd.Context(), client, path, singleFile, opts)
+		return secrets.StoreLevel(cmd.Context(), client, path, singleFile, store)
 	}
-	return pushMultipleFiles(cmd.Context(), client, project, pushProject, pushTarget, pushEnvironment, opts)
+	return pushMultipleFiles(cmd.Context(), client, project, opts.project, opts.target, opts.environment, store)
 }
 
-func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, singleFile string, err error) {
+func parsePushArgs(opts *pushOptions, args []string) (projectSlug, targetSlug, environmentSlug, singleFile string, err error) {
 	path := args[0]
 	parts := strings.Split(path, "/")
 
@@ -144,7 +152,7 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 		return
 	}
 	projectSlug = parts[0]
-	if pushProject == "" && pushTarget == "" && pushEnvironment == "" {
+	if opts.project == "" && opts.target == "" && opts.environment == "" {
 		err = fmt.Errorf("no files specified: use --project, --target, or --env flags to specify .env files")
 	}
 	return
@@ -157,9 +165,9 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 // proof derivation, and a guard against silently uploading plaintext to a
 // client-managed project.
 func resolvePushEncryptionKey(
-	ctx context.Context, client *dotenv.Client, projectSlug string,
+	ctx context.Context, client *dotenv.Client, opts *pushOptions, projectSlug string,
 ) (c *projectCipher, keyProof string, err error) {
-	if !pushEncrypt {
+	if !opts.encrypt {
 		clientManaged, cmErr := projectIsClientManaged(ctx, client, projectSlug)
 		if cmErr != nil {
 			return nil, "", cmErr
@@ -180,7 +188,7 @@ func resolvePushEncryptionKey(
 		return nil, "", nil
 	}
 
-	rk, rerr := resolveEncryptionKey(ctx, client, projectSlug, pushClientKey, promptForClientKey)
+	rk, rerr := resolveEncryptionKey(ctx, client, projectSlug, opts.clientKey, promptForClientKey)
 	if rerr != nil {
 		return nil, "", rerr
 	}

@@ -16,47 +16,6 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var apikeysCmd = &cobra.Command{
-	Use:   "apikeys",
-	Short: "Manage organization API keys",
-	Long: `Manage API keys for your organization. API keys provide programmatic
-access to the DotEnv API and are used for CI/CD integrations.
-
-API keys have abilities (permissions) that control what operations they can perform.`,
-
-	Example: `  # List all API keys
-  dotenv apikeys list
-
-  # Create a new API key
-  dotenv apikeys create "CI/CD Key" --abilities="secret:read,project:read"
-
-  # Update an API key name
-  dotenv apikeys update key-id --name="New Name"
-
-  # Delete an API key
-  dotenv apikeys delete key-id
-
-  # Rotate an API key
-  dotenv apikeys rotate key-id`,
-}
-
-// Subcommands
-var (
-	apikeysListCmd   *cobra.Command
-	apikeysCreateCmd *cobra.Command
-	apikeysUpdateCmd *cobra.Command
-	apikeysDeleteCmd *cobra.Command
-	apikeysRotateCmd *cobra.Command
-)
-
-// Flags
-var (
-	apiKeyName      string
-	apiKeyAbilities []string
-	apiKeyExpires   string
-	apiKeyForce     bool
-)
-
 var availableAbilities = []struct{ name, description string }{
 	{"*", "Full access"},
 	{"secret:read", "Read secrets"},
@@ -107,75 +66,109 @@ func abilitiesHelp() string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	// List command
-	apikeysListCmd = &cobra.Command{
+type apiKeyCreateOptions struct {
+	abilities []string
+	expires   string
+}
+
+func newAPIKeysCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "apikeys",
+		Short: "Manage organization API keys",
+		Long: `Manage API keys for your organization. API keys provide programmatic
+access to the DotEnv API and are used for CI/CD integrations.
+
+API keys have abilities (permissions) that control what operations they can perform.`,
+
+		Example: `  # List all API keys
+  dotenv apikeys list
+
+  # Create a new API key
+  dotenv apikeys create "CI/CD Key" --abilities="secret:read,project:read"
+
+  # Update an API key name
+  dotenv apikeys update key-id --name="New Name"
+
+  # Delete an API key
+  dotenv apikeys delete key-id
+
+  # Rotate an API key
+  dotenv apikeys rotate key-id`,
+	}
+
+	c.AddCommand(&cobra.Command{
 		Use:   subcommandList,
 		Short: "List all API keys",
 		Long:  `List all API keys for the current organization.`,
 		RunE:  runAPIKeysList,
-	}
-
-	// Create command
-	apikeysCreateCmd = &cobra.Command{
-		Use:   subcommandCreate,
-		Short: "Create a new API key",
-		Long: "Create a new API key with specified abilities (permissions).\n\n" +
-			"Available abilities:\n" + abilitiesHelp(),
-		Args: cobra.ExactArgs(1),
-		RunE: runAPIKeysCreate,
-	}
-	apikeysCreateCmd.Flags().StringSliceVar(&apiKeyAbilities, "abilities", []string{},
-		"comma-separated list of abilities (required)")
-	apikeysCreateCmd.Flags().StringVar(&apiKeyExpires, "expires", "",
-		"expiration date (RFC3339 format, e.g. 2024-12-31T23:59:59Z)")
-	if err := apikeysCreateCmd.MarkFlagRequired("abilities"); err != nil {
-		panic(fmt.Sprintf("failed to mark abilities required: %v", err))
-	}
-
-	// Update command
-	apikeysUpdateCmd = &cobra.Command{
-		Use:   "update [key-id]",
-		Short: "Update an API key",
-		Long:  `Update an API key's name.`,
-		Args:  cobra.ExactArgs(1),
-		RunE:  runAPIKeysUpdate,
-	}
-	apikeysUpdateCmd.Flags().StringVar(&apiKeyName, "name", "",
-		"new name for the API key (required)")
-	if err := apikeysUpdateCmd.MarkFlagRequired("name"); err != nil {
-		panic(fmt.Sprintf("failed to mark name required: %v", err))
-	}
-
-	// Delete command
-	apikeysDeleteCmd = &cobra.Command{
+	})
+	c.AddCommand(newAPIKeysCreateCmd())
+	c.AddCommand(newAPIKeysUpdateCmd())
+	c.AddCommand(newAPIKeysForceCmd(&cobra.Command{
 		Use:   "delete [key-id]",
 		Short: "Delete an API key",
 		Long:  `Delete an API key. This action is irreversible.`,
 		Args:  cobra.ExactArgs(1),
-		RunE:  runAPIKeysDelete,
-	}
-
-	// Rotate command
-	apikeysRotateCmd = &cobra.Command{
+	}, runAPIKeysDelete))
+	c.AddCommand(newAPIKeysForceCmd(&cobra.Command{
 		Use:   "rotate [key-id]",
 		Short: "Rotate an API key",
 		Long: `Rotate an API key to generate a new token while keeping the same
 permissions and configuration. The old token will be immediately invalidated.`,
 		Args: cobra.ExactArgs(1),
-		RunE: runAPIKeysRotate,
+	}, runAPIKeysRotate))
+	return c
+}
+
+func newAPIKeysCreateCmd() *cobra.Command {
+	opts := &apiKeyCreateOptions{abilities: []string{}}
+	c := &cobra.Command{
+		Use:   subcommandCreate,
+		Short: "Create a new API key",
+		Long: "Create a new API key with specified abilities (permissions).\n\n" +
+			"Available abilities:\n" + abilitiesHelp(),
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAPIKeysCreate(cmd, opts, args)
+		},
 	}
+	c.Flags().StringSliceVar(&opts.abilities, "abilities", opts.abilities,
+		"comma-separated list of abilities (required)")
+	c.Flags().StringVar(&opts.expires, "expires", opts.expires,
+		"expiration date (RFC3339 format, e.g. 2024-12-31T23:59:59Z)")
+	if err := c.MarkFlagRequired("abilities"); err != nil {
+		panic(fmt.Sprintf("failed to mark abilities required: %v", err))
+	}
+	return c
+}
 
-	apikeysDeleteCmd.Flags().BoolVarP(&apiKeyForce, "force", "f", false, "skip the confirmation prompt")
-	apikeysRotateCmd.Flags().BoolVarP(&apiKeyForce, "force", "f", false, "skip the confirmation prompt")
+func newAPIKeysUpdateCmd() *cobra.Command {
+	name := ""
+	c := &cobra.Command{
+		Use:   "update [key-id]",
+		Short: "Update an API key",
+		Long:  `Update an API key's name.`,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAPIKeysUpdate(cmd, name, args)
+		},
+	}
+	c.Flags().StringVar(&name, "name", name,
+		"new name for the API key (required)")
+	if err := c.MarkFlagRequired("name"); err != nil {
+		panic(fmt.Sprintf("failed to mark name required: %v", err))
+	}
+	return c
+}
 
-	// Add subcommands
-	apikeysCmd.AddCommand(apikeysListCmd)
-	apikeysCmd.AddCommand(apikeysCreateCmd)
-	apikeysCmd.AddCommand(apikeysUpdateCmd)
-	apikeysCmd.AddCommand(apikeysDeleteCmd)
-	apikeysCmd.AddCommand(apikeysRotateCmd)
+// newAPIKeysForceCmd gives c a --force flag and runs run with its value.
+func newAPIKeysForceCmd(c *cobra.Command, run func(*cobra.Command, bool, []string) error) *cobra.Command {
+	force := false
+	c.RunE = func(cmd *cobra.Command, args []string) error {
+		return run(cmd, force, args)
+	}
+	c.Flags().BoolVarP(&force, "force", "f", force, "skip the confirmation prompt")
+	return c
 }
 
 func runAPIKeysList(cmd *cobra.Command, _ []string) error {
@@ -237,7 +230,7 @@ func runAPIKeysList(cmd *cobra.Command, _ []string) error {
 	return nil
 }
 
-func runAPIKeysCreate(cmd *cobra.Command, args []string) error {
+func runAPIKeysCreate(cmd *cobra.Command, opts *apiKeyCreateOptions, args []string) error {
 	name := args[0]
 
 	// Get API client
@@ -254,20 +247,20 @@ func runAPIKeysCreate(cmd *cobra.Command, args []string) error {
 
 	// Parse expiration if provided
 	var expiresAt *time.Time
-	if apiKeyExpires != "" {
-		t, parseErr := time.Parse(time.RFC3339, apiKeyExpires)
+	if opts.expires != "" {
+		t, parseErr := time.Parse(time.RFC3339, opts.expires)
 		if parseErr != nil {
 			return fmt.Errorf("invalid expiration date format: %w", parseErr)
 		}
 		expiresAt = &t
 	}
 
-	ui.PrintInfof("Creating API key '%s' with abilities: %s", name, strings.Join(apiKeyAbilities, ", "))
+	ui.PrintInfof("Creating API key '%s' with abilities: %s", name, strings.Join(opts.abilities, ", "))
 
 	// Create request
 	createReq := dotenv.APIKeyCreateRequest{
 		Name:      name,
-		Abilities: apiKeyAbilities,
+		Abilities: opts.abilities,
 		ExpiresAt: expiresAt,
 	}
 
@@ -294,7 +287,7 @@ func runAPIKeysCreate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runAPIKeysUpdate(cmd *cobra.Command, args []string) error {
+func runAPIKeysUpdate(cmd *cobra.Command, name string, args []string) error {
 	keyID := args[0]
 
 	// Get API client
@@ -313,7 +306,7 @@ func runAPIKeysUpdate(cmd *cobra.Command, args []string) error {
 
 	// Update request
 	updateReq := dotenv.APIKeyUpdateRequest{
-		Name: apiKeyName,
+		Name: name,
 	}
 
 	// Update API key
@@ -332,7 +325,7 @@ func runAPIKeysUpdate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runAPIKeysDelete(cmd *cobra.Command, args []string) error {
+func runAPIKeysDelete(cmd *cobra.Command, force bool, args []string) error {
 	keyID := args[0]
 
 	// Get API client
@@ -348,7 +341,7 @@ func runAPIKeysDelete(cmd *cobra.Command, args []string) error {
 	}
 
 	// Confirm deletion
-	if !apiKeyForce {
+	if !force {
 		msg := fmt.Sprintf("Are you sure you want to delete API key %s? This action cannot be undone.", keyID)
 		confirmed, confirmErr := ui.Confirm(msg, false)
 		if confirmErr != nil {
@@ -376,7 +369,7 @@ func runAPIKeysDelete(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runAPIKeysRotate(cmd *cobra.Command, args []string) error {
+func runAPIKeysRotate(cmd *cobra.Command, force bool, args []string) error {
 	keyID := args[0]
 
 	// Get API client
@@ -392,7 +385,7 @@ func runAPIKeysRotate(cmd *cobra.Command, args []string) error {
 	}
 
 	// Confirm rotation
-	if !apiKeyForce {
+	if !force {
 		confirmed, confirmErr := ui.Confirm(
 			fmt.Sprintf("Are you sure you want to rotate API key %s? The old token will be immediately invalidated.", keyID),
 			false,

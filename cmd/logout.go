@@ -9,15 +9,17 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	logoutAll   bool
-	logoutForce bool
-)
+type logoutOptions struct {
+	all   bool
+	force bool
+}
 
-var logoutCmd = &cobra.Command{
-	Use:   "logout [account-name]",
-	Short: "Log out of an account",
-	Long: `Log out of a DotEnv account.
+func newLogoutCmd() *cobra.Command {
+	opts := &logoutOptions{}
+	c := &cobra.Command{
+		Use:   "logout [account-name]",
+		Short: "Log out of an account",
+		Long: `Log out of a DotEnv account.
 
 For OAuth accounts this revokes the token on the server, so the session is
 invalidated everywhere — not just on this machine. API key accounts are only
@@ -26,7 +28,7 @@ credentials are deleted from the OS keychain and the config file.
 
 With no arguments it logs out the current account. Pass an account name to log
 out a specific one, or --all to log out every account.`,
-	Example: `  # Log out the current account
+		Example: `  # Log out the current account
   dotenv logout
 
   # Log out a specific account
@@ -34,18 +36,19 @@ out a specific one, or --all to log out every account.`,
 
   # Log out every account
   dotenv logout --all`,
-	Args: cobra.MaximumNArgs(1),
-	RunE: runLogout,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runLogout(cmd, opts, args)
+		},
+	}
+
+	c.Flags().BoolVar(&opts.all, "all", opts.all, "log out of all accounts")
+	c.Flags().BoolVarP(&opts.force, "force", "f", opts.force, "skip the confirmation prompt")
+	return c
 }
 
-//nolint:gochecknoinits // cobra flag registration is idiomatic in init
-func init() {
-	logoutCmd.Flags().BoolVar(&logoutAll, "all", false, "log out of all accounts")
-	logoutCmd.Flags().BoolVarP(&logoutForce, "force", "f", false, "skip the confirmation prompt")
-}
-
-func runLogout(cmd *cobra.Command, args []string) error {
-	if logoutAll && len(args) > 0 {
+func runLogout(cmd *cobra.Command, opts *logoutOptions, args []string) error {
+	if opts.all && len(args) > 0 {
 		return fmt.Errorf("cannot combine --all with an account name")
 	}
 
@@ -58,7 +61,7 @@ func runLogout(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	targets, err := resolveLogoutTargets(am, args)
+	targets, err := resolveLogoutTargets(am, opts.all, args)
 	if err != nil {
 		return err
 	}
@@ -67,9 +70,9 @@ func runLogout(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 
-	if !logoutForce {
+	if !opts.force {
 		msg := fmt.Sprintf("Log out of account %q?", targets[0])
-		if logoutAll {
+		if opts.all {
 			msg = fmt.Sprintf("Log out of ALL %d accounts?", len(targets))
 		}
 		confirmed, confirmErr := ui.Confirm(msg, false)
@@ -108,9 +111,9 @@ func runLogout(cmd *cobra.Command, args []string) error {
 
 // resolveLogoutTargets decides which account names a logout invocation applies
 // to: every account with --all, the named account, or otherwise the current one.
-func resolveLogoutTargets(am *config.AccountManager, args []string) ([]string, error) {
+func resolveLogoutTargets(am *config.AccountManager, all bool, args []string) ([]string, error) {
 	switch {
-	case logoutAll:
+	case all:
 		return am.List(), nil
 	case len(args) == 1:
 		return []string{args[0]}, nil

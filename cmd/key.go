@@ -11,21 +11,26 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	keyRotatePolicy  string
-	keyRotateForce   bool
-	keyOldKeys       []string
-	keyCurrentClient string
-)
-
-var keyCmd = &cobra.Command{
-	Use:   "key",
-	Short: "Manage a project's encryption keys",
-	Long:  `Inspect and manage the encryption keys for a project, including the key version history.`,
+type keyRotateOptions struct {
+	policy string
+	force  bool
 }
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
+type keyReencryptOptions struct {
+	oldKeys   []string
+	clientKey string
+}
+
+func newKeyCmd() *cobra.Command {
+	keyCmd := &cobra.Command{
+		Use:   "key",
+		Short: "Manage a project's encryption keys",
+		Long:  `Inspect and manage the encryption keys for a project, including the key version history.`,
+	}
+
+	rotate := &keyRotateOptions{}
+	reencrypt := &keyReencryptOptions{}
+
 	keyHistoryCmd := &cobra.Command{
 		Use:   "history <project>",
 		Short: "List the encryption key version history for a project",
@@ -47,11 +52,13 @@ Client-managed keys cannot be rotated from the CLI: rotation requires
 re-encrypting every secret client-side against secret IDs the public API does
 not expose. Use the web dashboard's rotation flow instead.`,
 		Args: cobra.ExactArgs(1),
-		RunE: runKeyRotate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runKeyRotate(cmd, rotate, args)
+		},
 	}
-	keyRotateCmd.Flags().StringVar(&keyRotatePolicy, "history-policy", "",
+	keyRotateCmd.Flags().StringVar(&rotate.policy, "history-policy", rotate.policy,
 		"what happens to backup versions: keep | re_encrypt (default: project setting)")
-	keyRotateCmd.Flags().BoolVarP(&keyRotateForce, "force", "f", false, "skip the confirmation prompt")
+	keyRotateCmd.Flags().BoolVarP(&rotate.force, "force", "f", rotate.force, "skip the confirmation prompt")
 
 	keyReencryptCmd := &cobra.Command{
 		Use:   "re-encrypt-history <project>",
@@ -67,13 +74,16 @@ resumable: re-run the command to continue where it stopped.
 Server-managed projects do not need this command — the server re-encrypts
 history itself when a rotation runs with --history-policy=re_encrypt.`,
 		Args: cobra.ExactArgs(1),
-		RunE: runKeyReencryptHistory,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runKeyReencryptHistory(cmd, reencrypt, args)
+		},
 	}
-	keyReencryptCmd.Flags().StringArrayVar(&keyOldKeys, "old-key", nil, "old encryption key file (repeatable)")
-	keyReencryptCmd.Flags().StringVar(&keyCurrentClient, "client-key", "",
+	keyReencryptCmd.Flags().StringArrayVar(&reencrypt.oldKeys, "old-key", reencrypt.oldKeys, "old encryption key file (repeatable)")
+	keyReencryptCmd.Flags().StringVar(&reencrypt.clientKey, "client-key", reencrypt.clientKey,
 		"path to the CURRENT client encryption key file")
 
 	keyCmd.AddCommand(keyHistoryCmd, keyRotateCmd, keyReencryptCmd)
+	return keyCmd
 }
 
 func runKeyHistory(cmd *cobra.Command, args []string) error {
@@ -118,13 +128,13 @@ func runKeyHistory(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runKeyRotate(cmd *cobra.Command, args []string) error {
+func runKeyRotate(cmd *cobra.Command, opts *keyRotateOptions, args []string) error {
 	printActiveIdentity()
 
 	project := args[0]
 
-	if keyRotatePolicy != "" && keyRotatePolicy != policyKeep && keyRotatePolicy != policyReencrypt {
-		return fmt.Errorf("invalid --history-policy %q: use keep or re_encrypt", keyRotatePolicy)
+	if opts.policy != "" && opts.policy != policyKeep && opts.policy != policyReencrypt {
+		return fmt.Errorf("invalid --history-policy %q: use keep or re_encrypt", opts.policy)
 	}
 
 	client, err := getAPIClient()
@@ -144,9 +154,9 @@ func runKeyRotate(cmd *cobra.Command, args []string) error {
 		)
 	}
 
-	if !keyRotateForce {
+	if !opts.force {
 		warning := fmt.Sprintf("Rotate the encryption key for %q? The server generates a new key and re-encrypts the current secrets.", project)
-		if keyRotatePolicy == policyReencrypt {
+		if opts.policy == policyReencrypt {
 			warning += " Backup versions will also be re-encrypted — recovering them with the OLD key will no longer be possible."
 		}
 		confirmed, confirmErr := ui.Confirm(warning, false)
@@ -159,12 +169,12 @@ func runKeyRotate(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	var opts *dotenv.RotateOptions
-	if keyRotatePolicy != "" {
-		opts = &dotenv.RotateOptions{HistoryPolicy: keyRotatePolicy}
+	var rotateOpts *dotenv.RotateOptions
+	if opts.policy != "" {
+		rotateOpts = &dotenv.RotateOptions{HistoryPolicy: opts.policy}
 	}
 
-	newKey, resp, err := client.Encryption.RotateEncryptionKey(cmd.Context(), project, opts)
+	newKey, resp, err := client.Encryption.RotateEncryptionKey(cmd.Context(), project, rotateOpts)
 	if resp != nil {
 		defer resp.Body.Close()
 	}
@@ -203,7 +213,7 @@ func reencryptVersion(
 // it inherently branchy and long.
 //
 //nolint:gocyclo,funlen // inherently branchy paginated crypto orchestration
-func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
+func runKeyReencryptHistory(cmd *cobra.Command, opts *keyReencryptOptions, args []string) error {
 	printActiveIdentity()
 
 	project := args[0]
@@ -217,8 +227,8 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 	keys := &keyResolver{
 		client:        client,
 		project:       project,
-		clientKeyFlag: keyCurrentClient,
-		oldKeys:       keyOldKeys,
+		clientKeyFlag: opts.clientKey,
+		oldKeys:       opts.oldKeys,
 		prompt:        promptForClientKey,
 	}
 

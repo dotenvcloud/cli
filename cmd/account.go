@@ -20,14 +20,15 @@ import (
 	"github.com/dotenvcloud/cli/internal/utils"
 )
 
-var accountCmd = &cobra.Command{
-	Use:   "account",
-	Short: "Manage DotEnv accounts",
-	Long: `Manage DotEnv accounts for authentication.
+func newAccountCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "account",
+		Short: "Manage DotEnv accounts",
+		Long: `Manage DotEnv accounts for authentication.
 
 Accounts can be either OAuth-based (supporting multiple organizations) or
 API key-based (tied to a single organization).`,
-	Example: `  # List all accounts
+		Example: `  # List all accounts
   dotenv account list
 
   # Switch to a different account
@@ -44,59 +45,47 @@ API key-based (tied to a single organization).`,
 
   # Rename an account
   dotenv account rename old-name new-name`,
-}
-
-var accountListCmd = &cobra.Command{
-	Use:   subcommandList,
-	Short: "List all configured accounts",
-	RunE:  runAccountList,
-}
-
-var accountUseCmd = &cobra.Command{
-	Use:   "use [account-name]",
-	Short: "Switch to a different account",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runAccountUse,
-}
-
-var accountAddCmd = &cobra.Command{
-	Use:   "add",
-	Short: "Add a new account",
-	Long: `Add a new account interactively.
+	}
+	c.AddCommand(
+		&cobra.Command{
+			Use:   subcommandList,
+			Short: "List all configured accounts",
+			RunE:  runAccountList,
+		},
+		&cobra.Command{
+			Use:   "use [account-name]",
+			Short: "Switch to a different account",
+			Args:  cobra.ExactArgs(1),
+			RunE:  runAccountUse,
+		},
+		&cobra.Command{
+			Use:   "add",
+			Short: "Add a new account",
+			Long: `Add a new account interactively.
 
 You can choose between OAuth login (recommended) or API key authentication.`,
-	RunE: runAccountAdd,
-}
-
-var accountRemoveCmd = &cobra.Command{
-	Use:     "remove [account-name]",
-	Aliases: []string{"rm", "delete"},
-	Short:   "Remove an account",
-	Args:    cobra.ExactArgs(1),
-	RunE:    runAccountRemove,
-}
-
-var accountRefreshCmd = &cobra.Command{
-	Use:   subcommandRefresh,
-	Short: refreshShort,
-	RunE:  runAccountRefresh,
-}
-
-var accountRenameCmd = &cobra.Command{
-	Use:   "rename [old-name] [new-name]",
-	Short: "Rename an account",
-	Args:  cobra.ExactArgs(2),
-	RunE:  runAccountRename,
-}
-
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	accountCmd.AddCommand(accountListCmd)
-	accountCmd.AddCommand(accountUseCmd)
-	accountCmd.AddCommand(accountAddCmd)
-	accountCmd.AddCommand(accountRemoveCmd)
-	accountCmd.AddCommand(accountRefreshCmd)
-	accountCmd.AddCommand(accountRenameCmd)
+			RunE: runAccountAdd,
+		},
+		&cobra.Command{
+			Use:     "remove [account-name]",
+			Aliases: []string{"rm", "delete"},
+			Short:   "Remove an account",
+			Args:    cobra.ExactArgs(1),
+			RunE:    runAccountRemove,
+		},
+		&cobra.Command{
+			Use:   subcommandRefresh,
+			Short: refreshShort,
+			RunE:  runAccountRefresh,
+		},
+		&cobra.Command{
+			Use:   "rename [old-name] [new-name]",
+			Short: "Rename an account",
+			Args:  cobra.ExactArgs(2),
+			RunE:  runAccountRename,
+		},
+	)
+	return c
 }
 
 // getAPIURL returns the API URL with proper precedence:

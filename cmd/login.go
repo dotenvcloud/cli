@@ -14,17 +14,19 @@ import (
 	"github.com/dotenvcloud/cli/internal/utils"
 )
 
-var (
-	loginNoBrowser    bool
-	loginCallbackPort string
-	loginAPIKey       bool
-	loginStatus       bool
-)
+type loginOptions struct {
+	noBrowser    bool
+	callbackPort string
+	apiKey       bool
+	status       bool
+}
 
-var loginCmd = &cobra.Command{
-	Use:   "login",
-	Short: "Authenticate with DotEnv",
-	Long: `Authenticate with DotEnv using either OAuth2 or Organization API keys.
+func newLoginCmd() *cobra.Command {
+	opts := &loginOptions{}
+	c := &cobra.Command{
+		Use:   "login",
+		Short: "Authenticate with DotEnv",
+		Long: `Authenticate with DotEnv using either OAuth2 or Organization API keys.
 
 OAuth2 (default for interactive sessions):
 - Opens your browser for authentication
@@ -42,7 +44,7 @@ Credentials are saved in the OS keychain (macOS Keychain, Windows Credential
 Manager, Linux Secret Service). Without one, or with DOTENV_NO_KEYCHAIN=true,
 they are saved encrypted in the config file, readable only by you.`,
 
-	Example: `  # OAuth2 login (default)
+		Example: `  # OAuth2 login (default)
   dotenv login
 
   # OAuth2 without opening browser
@@ -54,25 +56,26 @@ they are saved encrypted in the config file, readable only by you.`,
   # Check authentication status
   dotenv login --status`,
 
-	RunE: runLogin,
-}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runLogin(cmd, opts, args)
+		},
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
 	// Add flags specific to login command
-	loginCmd.Flags().BoolVar(&loginNoBrowser, "no-browser", false,
+	c.Flags().BoolVar(&opts.noBrowser, "no-browser", opts.noBrowser,
 		"print URL instead of opening browser (OAuth2 only)")
-	loginCmd.Flags().StringVar(&loginCallbackPort, "callback-port", "",
+	c.Flags().StringVar(&opts.callbackPort, "callback-port", opts.callbackPort,
 		"specify callback port for OAuth2 (default: auto)")
-	loginCmd.Flags().BoolVar(&loginAPIKey, "api-key", false,
+	c.Flags().BoolVar(&opts.apiKey, "api-key", opts.apiKey,
 		"use organization API key authentication instead of OAuth2")
-	loginCmd.Flags().BoolVar(&loginStatus, "status", false,
+	c.Flags().BoolVar(&opts.status, "status", opts.status,
 		"show current authentication status")
+	return c
 }
 
-func runLogin(cmd *cobra.Command, args []string) error {
+func runLogin(cmd *cobra.Command, opts *loginOptions, args []string) error {
 	// Show status if requested
-	if loginStatus {
+	if opts.status {
 		return runStatus(cmd, args)
 	}
 
@@ -101,19 +104,19 @@ func runLogin(cmd *cobra.Command, args []string) error {
 
 	// Determine authentication method
 	// Use API key if explicitly requested or in non-interactive environment
-	if loginAPIKey || os.Getenv("CI") != "" || !isInteractive() {
+	if opts.apiKey || os.Getenv("CI") != "" || !isInteractive() {
 		return runAPIKeyLogin(cmd.Context(), am, apiURL)
 	}
 
 	// Default to OAuth2 for interactive sessions
-	opts := auth.BrowserLoginOptions{
+	browser := auth.BrowserLoginOptions{
 		APIUrl:        apiURL,
-		CallbackPort:  loginCallbackPort,
-		NoBrowser:     loginNoBrowser,
+		CallbackPort:  opts.callbackPort,
+		NoBrowser:     opts.noBrowser,
 		IsInteractive: true,
 	}
 
-	return auth.DoBrowserLogin(cmd.Context(), am, opts)
+	return auth.DoBrowserLogin(cmd.Context(), am, browser)
 }
 
 func runAPIKeyLogin(ctx context.Context, am *config.AccountManager, apiURL string) error {

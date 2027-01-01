@@ -56,10 +56,7 @@ func TestPrintOrganizationsShowsEachOrganizationULID(t *testing.T) {
 
 	for _, verbose := range []bool{false, true} {
 		buf := captureUI(t)
-		oldVerbose := authInfoVerbose
-		authInfoVerbose = verbose
-		printOrganizations(orgs)
-		authInfoVerbose = oldVerbose
+		printOrganizations(orgs, verbose)
 
 		assert.Contains(t, buf.String(), testOrgULIDA)
 		assert.NotContains(t, buf.String(), "()")

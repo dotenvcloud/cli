@@ -11,10 +11,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var completionCmd = &cobra.Command{
-	Use:   "completion [bash|zsh|fish|powershell]",
-	Short: "Generate completion script",
-	Long: `To load completions:
+func newCompletionCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "completion [bash|zsh|fish|powershell]",
+		Short: "Generate completion script",
+		Long: `To load completions:
 
 Bash:
 
@@ -53,89 +54,30 @@ PowerShell:
   PS> dotenv completion powershell > dotenv.ps1
   # and source this file from your PowerShell profile.
 `,
-	DisableFlagsInUseLine: true,
-	ValidArgs:             []string{shellBash, shellZsh, shellFish, shellPowerShell},
-	Args:                  cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
-	RunE: func(_ *cobra.Command, args []string) error {
-		switch args[0] {
-		case shellBash:
-			return rootCmd.GenBashCompletion(os.Stdout)
-		case shellZsh:
-			return rootCmd.GenZshCompletion(os.Stdout)
-		case shellFish:
-			return rootCmd.GenFishCompletion(os.Stdout, true)
-		case shellPowerShell:
-			return rootCmd.GenPowerShellCompletionWithDesc(os.Stdout)
-		}
-		return nil
-	},
+		DisableFlagsInUseLine: true,
+		ValidArgs:             []string{shellBash, shellZsh, shellFish, shellPowerShell},
+		Args:                  cobra.MatchAll(cobra.ExactArgs(1), cobra.OnlyValidArgs),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			switch args[0] {
+			case shellBash:
+				return cmd.Root().GenBashCompletion(os.Stdout)
+			case shellZsh:
+				return cmd.Root().GenZshCompletion(os.Stdout)
+			case shellFish:
+				return cmd.Root().GenFishCompletion(os.Stdout, true)
+			case shellPowerShell:
+				return cmd.Root().GenPowerShellCompletionWithDesc(os.Stdout)
+			}
+			return nil
+		},
+	}
 }
 
-// registerResourcePathCompletions sets up dynamic completions for resource paths
-func registerResourcePathCompletions() {
-	// registerCompletion attempts to register a completion func; missing flags
-	// are tolerated because some commands omit the corresponding flag (the
-	// completion is only useful when the flag exists).
-	registerCompletion := func(c *cobra.Command, flag string, fn func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective)) {
-		if c.Flags().Lookup(flag) == nil {
-			return
-		}
-		if err := c.RegisterFlagCompletionFunc(flag, fn); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to register completion for %q on %q: %v\n", flag, c.Name(), err)
-		}
+// registerFlagCompletion registers a completion func for one of c's flags.
+func registerFlagCompletion(c *cobra.Command, flag string, fn func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective)) {
+	if err := c.RegisterFlagCompletionFunc(flag, fn); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to register completion for %q on %q: %v\n", flag, c.Name(), err)
 	}
-
-	// For pull command - completes project/target/environment paths
-	registerCompletion(pullCmd, "project", projectCompletion)
-	pullCmd.ValidArgsFunction = resourcePathCompletion
-
-	// For push command - completes project/target/environment paths
-	pushCmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		// First arg is file, second is resource path
-		if len(args) == 0 {
-			// File completion
-			return nil, cobra.ShellCompDirectiveDefault
-		}
-		// Resource path completion
-		return resourcePathCompletion(cmd, args[1:], toComplete)
-	}
-
-	// For list commands that take resource arguments
-	listCmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
-		if len(args) == 0 {
-			// First argument is the resource type
-			return []string{
-				"organizations\tList all organizations",
-				"projects\tList projects in current organization",
-				"targets\tList targets in a project",
-				"environments\tList environments in a target",
-				"accounts\tList configured accounts",
-				"all\tList all resources in a flat view",
-			}, cobra.ShellCompDirectiveNoFileComp
-		}
-
-		// For targets and environments, provide path completion
-		if len(args) == 1 {
-			switch args[0] {
-			case resourceTargets:
-				return projectCompletion(cmd, args[1:], toComplete)
-			case resourceEnvironments:
-				return targetPathCompletion(cmd, args[1:], toComplete)
-			}
-		}
-
-		return nil, cobra.ShellCompDirectiveNoFileComp
-	}
-
-	// For tree command
-	treeCmd.ValidArgsFunction = projectCompletion
-	registerCompletion(treeCmd, "project", projectCompletion)
-	registerCompletion(treeCmd, "target", targetCompletion)
-
-	// For explore command
-	exploreCmd.ValidArgsFunction = resourcePathCompletion
-
-	// For path command - no completion needed as it's searching
 }
 
 // resourcePathCompletion provides completion for full resource paths
@@ -342,4 +284,39 @@ func cacheProjects(projects []string) {
 	defer projectCacheMu.Unlock()
 	projectCache = projects
 	projectCacheTime = time.Now()
+}
+
+// pushArgsCompletion completes push's file, then its resource path.
+func pushArgsCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		return nil, cobra.ShellCompDirectiveDefault
+	}
+	return resourcePathCompletion(cmd, args[1:], toComplete)
+}
+
+// listArgsCompletion completes list's resource type, then its path.
+func listArgsCompletion(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) == 0 {
+		// First argument is the resource type
+		return []string{
+			"organizations\tList all organizations",
+			"projects\tList projects in current organization",
+			"targets\tList targets in a project",
+			"environments\tList environments in a target",
+			"accounts\tList configured accounts",
+			"all\tList all resources in a flat view",
+		}, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	// For targets and environments, provide path completion
+	if len(args) == 1 {
+		switch args[0] {
+		case resourceTargets:
+			return projectCompletion(cmd, args[1:], toComplete)
+		case resourceEnvironments:
+			return targetPathCompletion(cmd, args[1:], toComplete)
+		}
+	}
+
+	return nil, cobra.ShellCompDirectiveNoFileComp
 }

@@ -44,16 +44,18 @@ var (
 	updateConfirm    = ui.Confirm
 )
 
-var (
-	updateCheck   bool
-	updateVersion string
-	updateForce   bool
-)
+type updateOptions struct {
+	check   bool
+	version string
+	force   bool
+}
 
-var updateCmd = &cobra.Command{
-	Use:   "update",
-	Short: "Update DotEnv CLI to the latest version",
-	Long: `Check for updates and install the latest version of DotEnv CLI.
+func newUpdateCmd() *cobra.Command {
+	opts := &updateOptions{}
+	c := &cobra.Command{
+		Use:   "update",
+		Short: "Update DotEnv CLI to the latest version",
+		Long: `Check for updates and install the latest version of DotEnv CLI.
 
 The update command will:
 1. Check the current version
@@ -61,7 +63,7 @@ The update command will:
 3. Download and install the update if available
 4. Verify the installation`,
 
-	Example: `  # Check for updates and install if available
+		Example: `  # Check for updates and install if available
   dotenv update
 
   # Only check for updates without installing
@@ -73,17 +75,18 @@ The update command will:
   # Force update even if already on latest
   dotenv update --force`,
 
-	RunE: runUpdate,
-}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runUpdate(cmd, opts, args)
+		},
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	updateCmd.Flags().BoolVar(&updateCheck, "check", false,
+	c.Flags().BoolVar(&opts.check, "check", opts.check,
 		"only check for updates, don't install")
-	updateCmd.Flags().StringVar(&updateVersion, "version", "",
+	c.Flags().StringVar(&opts.version, "version", opts.version,
 		"install specific version")
-	updateCmd.Flags().BoolVar(&updateForce, "force", false,
+	c.Flags().BoolVar(&opts.force, "force", opts.force,
 		"force update even if already on latest version")
+	return c
 }
 
 type ReleaseInfo struct {
@@ -97,7 +100,7 @@ type ReleaseInfo struct {
 	} `json:"assets"`
 }
 
-func runUpdate(cmd *cobra.Command, _ []string) error {
+func runUpdate(cmd *cobra.Command, opts *updateOptions, _ []string) error {
 	currentVersion := build.GetInfo().Version
 
 	if exePath, err := currentExecutable(); err == nil {
@@ -106,7 +109,7 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 
 	ui.PrintInfof("Current version: %s", currentVersion)
 
-	release, err := getRelease(cmd.Context(), updateVersion)
+	release, err := getRelease(cmd.Context(), opts.version)
 	if err != nil {
 		return fmt.Errorf("failed to check for updates: %w", err)
 	}
@@ -124,27 +127,27 @@ func runUpdate(cmd *cobra.Command, _ []string) error {
 	}
 
 	switch {
-	case updateVersion != "":
-		if !updateForce && target.Equal(current) {
+	case opts.version != "":
+		if !opts.force && target.Equal(current) {
 			ui.PrintSuccessf("You are already on version %s!", targetVersion)
 			return nil
 		}
 		ui.PrintInfof("Requested version: %s", targetVersion)
-	case !updateForce && !target.GreaterThan(current):
+	case !opts.force && !target.GreaterThan(current):
 		ui.PrintSuccessf("You are already on the latest version!")
 		return nil
 	default:
 		ui.PrintInfof("New version available: %s", targetVersion)
 	}
 
-	if updateCheck {
+	if opts.check {
 		fmt.Println("\nRelease notes:")
 		fmt.Println(release.Body)
 		fmt.Println("\nRun 'dotenv update' to install")
 		return nil
 	}
 
-	if !updateForce {
+	if !opts.force {
 		confirm, err := updateConfirm(
 			fmt.Sprintf("Update to version %s?", targetVersion), true)
 		if err != nil {
