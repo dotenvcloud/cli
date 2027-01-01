@@ -132,7 +132,11 @@ func runKeyRotate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if projectIsClientManaged(cmd.Context(), client, project) {
+	clientManaged, err := projectIsClientManaged(cmd.Context(), client, project)
+	if err != nil {
+		return err
+	}
+	if clientManaged {
 		return fmt.Errorf(
 			"project %q uses CLIENT-managed encryption; rotation re-encrypts every secret "+
 				"client-side against secret IDs the public API does not expose, so it must be "+
@@ -212,7 +216,11 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 
 	// Current key: client-managed projects resolve it locally; server-managed
 	// projects don't need this command at all.
-	if !projectIsClientManaged(ctx, client, project) {
+	clientManaged, err := projectIsClientManaged(ctx, client, project)
+	if err != nil {
+		return err
+	}
+	if !clientManaged {
 		return fmt.Errorf(
 			"project %q is SERVER-managed; the server re-encrypts history itself — rotate "+
 				"with 'dotenv key rotate %s --history-policy=re_encrypt' instead", project, project,
@@ -227,9 +235,9 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	currentProof, err := dotenv.DeriveKeyProof(current.key, current.proofSalt, current.proofIters)
+	currentProof, err := current.writeProof()
 	if err != nil {
-		return fmt.Errorf("failed to derive the current key proof: %w", err)
+		return err
 	}
 
 	history, histResp, err := client.Encryption.GetKeyHistory(ctx, project)

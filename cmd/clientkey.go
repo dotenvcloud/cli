@@ -52,22 +52,41 @@ func (c *projectCipher) decrypt(ciphertext string) (string, error) {
 // difference is custody. Both the CLI and the browser MUST derive this way or
 // they cannot decrypt each other's data.
 func (rk resolvedKey) cipher() (*projectCipher, error) {
-	if rk.proofSalt != "" {
-		dataKey, err := dotenv.DeriveDataKey(rk.key, rk.proofSalt, rk.proofIters)
-		if err != nil {
-			return nil, fmt.Errorf("failed to derive data key: %w", err)
-		}
-		return &projectCipher{dataKey: dataKey}, nil
-	}
+	return newProjectCipher(rk.key, rk.proofSalt, rk.proofIters)
+}
 
-	if rk.managed == managedClient {
-		return nil, fmt.Errorf(
-			"this project's client-managed key has no salt configured; re-establish " +
-				"its encryption key (web key setup) or recreate it with " +
-				"`dotenv project create --storage client`",
+// newProjectCipher picks the key content is encrypted under: the data key
+// derived from the salt and iterations, or the key itself when it has no salt.
+func newProjectCipher(key, salt string, iterations int) (*projectCipher, error) {
+	if salt == "" {
+		return &projectCipher{legacyKey: key}, nil
+	}
+	dataKey, err := dotenv.DeriveDataKey(key, salt, iterations)
+	if err != nil {
+		return nil, fmt.Errorf("failed to derive data key: %w", err)
+	}
+	return &projectCipher{dataKey: dataKey}, nil
+}
+
+// writeProof returns the key proof the server checks on a write to a
+// client-managed project, and refuses a client-managed key without a salt.
+// Server-managed projects send no proof.
+func (rk resolvedKey) writeProof() (string, error) {
+	if rk.managed != managedClient {
+		return "", nil
+	}
+	if rk.proofSalt == "" {
+		return "", fmt.Errorf(
+			"this project's client-managed key has no verification configured; " +
+				"re-establish its encryption key (web key setup) or recreate it " +
+				"with `dotenv project create --storage client`",
 		)
 	}
-	return &projectCipher{legacyKey: rk.key}, nil
+	proof, err := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
+	if err != nil {
+		return "", fmt.Errorf("failed to derive key proof: %w", err)
+	}
+	return proof, nil
 }
 
 // resolveEncryptionKey returns the project encryption key as a RAW STRING — it
@@ -281,28 +300,29 @@ func promptForClientKey() (string, error) {
 
 // projectIsClientManaged reports whether the project uses client-managed
 // encryption (the key descriptor's managed field is "client").
-func projectIsClientManaged(ctx context.Context, client *dotenv.Client, projectSlug string) bool {
+func projectIsClientManaged(ctx context.Context, client *dotenv.Client, projectSlug string) (bool, error) {
 	desc, resp, err := client.Encryption.GetEncryptionKey(ctx, projectSlug)
 	if resp != nil {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return false
+		return false, fmt.Errorf("failed to read the project's encryption key: %w", err)
 	}
-	return desc.IsClientManaged || desc.Managed == managedClient
+	return desc.IsClientManaged || desc.Managed == managedClient, nil
 }
 
 // decryptUnderOldKey decrypts content with an old client key, deriving the data
 // key from the key version's salt when it has one.
 func decryptUnderOldKey(content, keyValue string, hist *dotenv.EncryptionKeyVersion) (string, error) {
-	if hist != nil && hist.KeyCheckSalt != "" {
-		dataKey, err := dotenv.DeriveDataKey(keyValue, hist.KeyCheckSalt, hist.KeyCheckIterations)
-		if err != nil {
-			return "", fmt.Errorf("failed to derive the old data key: %w", err)
-		}
-		return dotenv.DecryptWithDataKey(content, dataKey)
+	salt, iterations := "", 0
+	if hist != nil {
+		salt, iterations = hist.KeyCheckSalt, hist.KeyCheckIterations
 	}
-	return dotenv.DecryptWithLegacyProjectKey(content, keyValue) //nolint:staticcheck // key without a salt
+	c, err := newProjectCipher(keyValue, salt, iterations)
+	if err != nil {
+		return "", err
+	}
+	return c.decrypt(content)
 }
 
 // isCiphertext reports whether value has the base64(IV + ciphertext + tag)

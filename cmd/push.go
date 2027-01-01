@@ -159,7 +159,11 @@ func resolvePushEncryptionKey(
 	ctx context.Context, client *dotenv.Client, projectSlug string,
 ) (c *projectCipher, keyProof string, err error) {
 	if !pushEncrypt {
-		if projectIsClientManaged(ctx, client, projectSlug) {
+		clientManaged, cmErr := projectIsClientManaged(ctx, client, projectSlug)
+		if cmErr != nil {
+			return nil, "", cmErr
+		}
+		if clientManaged {
 			ui.PrintWarningf("--encrypt=false on a client-managed project would upload PLAINTEXT secrets, defeating client-side encryption.")
 			ok, confirmErr := ui.Confirm("Push plaintext anyway?", false)
 			if confirmErr != nil {
@@ -180,21 +184,9 @@ func resolvePushEncryptionKey(
 		return nil, "", rerr
 	}
 
-	// Client-managed: derive the proof the server verifies against its stored
-	// proof. Without proof params the server has no verification configured.
-	if rk.managed == managedClient {
-		if rk.proofSalt == "" {
-			return nil, "", fmt.Errorf(
-				"this project's client-managed key has no verification configured; " +
-					"re-establish its encryption key (web key setup) or recreate it " +
-					"with `dotenv project create --storage client`",
-			)
-		}
-		proof, perr := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
-		if perr != nil {
-			return nil, "", fmt.Errorf("failed to derive key proof: %w", perr)
-		}
-		keyProof = proof
+	keyProof, err = rk.writeProof()
+	if err != nil {
+		return nil, "", err
 	}
 
 	c, err = rk.cipher()

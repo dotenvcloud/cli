@@ -194,6 +194,22 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		require.Contains(t, err.Error(), "plaintext")
 	})
 
+	t.Run("encrypt=false is refused when the project's key cannot be read", func(t *testing.T) {
+		origEnc := pushEncrypt
+		t.Cleanup(func() { pushEncrypt = origEnc })
+		pushEncrypt = false
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":"insufficient_permissions","message":"no"}`))
+		}))
+		t.Cleanup(srv.Close)
+		client := dotenv.NewClient(dotenv.WithBaseURL(srv.URL), dotenv.WithAPIKey("k"), dotenv.WithOrganization("o"))
+
+		_, _, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		require.ErrorContains(t, err, "failed to read the project's encryption key")
+	})
+
 	t.Run("encrypt=false on a server-managed project returns an empty key", func(t *testing.T) {
 		origEnc := pushEncrypt
 		t.Cleanup(func() { pushEncrypt = origEnc })
@@ -265,10 +281,39 @@ func TestProjectCipherWithoutSalt(t *testing.T) {
 		require.Equal(t, "B=2", plaintext)
 	})
 
-	t.Run("client-managed key is refused", func(t *testing.T) {
-		_, err := resolvedKey{key: testClientKey, managed: managedClient}.cipher()
-		require.ErrorContains(t, err, "no salt configured")
+	t.Run("client-managed key reads data under the padded key and refuses writes", func(t *testing.T) {
+		rk := resolvedKey{key: serverKey, managed: managedClient}
+		c, err := rk.cipher()
+		require.NoError(t, err)
+
+		stored, err := dotenv.EncryptWithStrictKey("A=1", []byte(serverKey))
+		require.NoError(t, err)
+		plaintext, err := c.decrypt(stored)
+		require.NoError(t, err)
+		require.Equal(t, "A=1", plaintext)
+
+		_, err = rk.writeProof()
+		require.ErrorContains(t, err, "no verification configured")
 	})
+}
+
+func TestOldKeyAndCurrentKeyDecryptTheSameWay(t *testing.T) {
+	const key = "52c7e8f043e61267076c35827d6c4be454c70ecac00bf10e79a56d703e32e123"
+	for name, hist := range map[string]*dotenv.EncryptionKeyVersion{
+		"salted":   {KeyCheckSalt: encKeyTestSalt, KeyCheckIterations: encKeyTestIters},
+		"unsalted": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, err := resolvedKey{key: key, proofSalt: hist.KeyCheckSalt, proofIters: hist.KeyCheckIterations}.cipher()
+			require.NoError(t, err)
+			written, err := c.encrypt("A=1")
+			require.NoError(t, err)
+
+			plaintext, err := decryptUnderOldKey(written, key, hist)
+			require.NoError(t, err)
+			require.Equal(t, "A=1", plaintext)
+		})
+	}
 }
 
 func TestStoreSecretLevelSendsOnlyTheV2KeyProof(t *testing.T) {
