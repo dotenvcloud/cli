@@ -37,6 +37,10 @@ const (
 	managedClient          = "client"
 	fieldManaged           = "managed"
 	fieldData              = "data"
+	fieldLevels            = "levels"
+	fieldSource            = "source"
+	levelProject           = "project"
+	storedJSON             = "json"
 )
 
 func TestPullCommand(t *testing.T) {
@@ -219,11 +223,11 @@ func secretsDocument(encrypted bool, content string) map[string]any {
 	return jsonAPIDocument("secrets", map[string]any{
 		fieldEncrypted: encrypted,
 		fieldFormat:    "env",
-		"levels": map[string]any{
-			"project": map[string]any{
+		fieldLevels: map[string]any{
+			levelProject: map[string]any{
 				fieldEncrypted: encrypted,
 				fieldContent:   content,
-				"source":       testProjectSlug,
+				fieldSource:    testProjectSlug,
 			},
 		},
 	})
@@ -233,6 +237,6 @@ func encryptionKeyDocument(key map[string]any) map[string]any {
 	content, _ := json.Marshal(map[string]any{fieldKey: key})
 	return jsonAPIDocument("encryption_keys", map[string]any{
 		fieldContent: string(content),
-		fieldFormat:  "json",
+		fieldFormat:  storedJSON,
 	})
 }

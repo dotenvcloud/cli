@@ -2,6 +2,7 @@ package json
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -37,9 +38,13 @@ func (h *Handler) Extensions() []string {
 func (h *Handler) Parse(r io.Reader) (map[string]string, error) {
 	var raw map[string]any
 	decoder := json.NewDecoder(r)
+	decoder.UseNumber()
 
 	if err := decoder.Decode(&raw); err != nil {
 		return nil, fmt.Errorf("invalid JSON: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("invalid JSON: unexpected data after the top-level object")
 	}
 
 	result := make(map[string]string)
@@ -75,12 +80,8 @@ func (h *Handler) convertToString(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
 		return v, nil
-	case float64:
-		// Handle integers without decimal
-		if v == float64(int64(v)) {
-			return fmt.Sprintf("%d", int64(v)), nil
-		}
-		return fmt.Sprintf("%g", v), nil
+	case json.Number:
+		return v.String(), nil
 	case bool:
 		return fmt.Sprintf("%v", v), nil
 	case nil:

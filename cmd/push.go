@@ -12,6 +12,7 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/internal/formats"
+	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -331,7 +332,7 @@ func promptForEnvironment(ctx context.Context, client *dotenv.Client, projectSlu
 func storeSecretLevel(ctx context.Context, client *dotenv.Client,
 	projectSlug, targetSlug, environmentSlug, filename string, c *projectCipher, keyProof string, force bool,
 ) error {
-	level := deepestLevel(targetSlug, environmentSlug)
+	level := secrets.Path{Target: targetSlug, Environment: environmentSlug}.Level()
 	ui.PrintInfof("Reading %s-level secrets from %s...", level, filename)
 
 	content, count, err := readFileBlob(filename)
@@ -357,7 +358,7 @@ func storeSecretLevel(ctx context.Context, client *dotenv.Client,
 
 	blob := content
 	if c != nil {
-		blob, err = c.encrypt(content)
+		blob, err = c.Encrypt(content)
 		if err != nil {
 			return fmt.Errorf("failed to encrypt secrets: %w", err)
 		}
@@ -387,17 +388,6 @@ func storeSecretLevel(ctx context.Context, client *dotenv.Client,
 	return nil
 }
 
-// deepestLevel returns the level name implied by the provided slugs.
-func deepestLevel(targetSlug, environmentSlug string) string {
-	if environmentSlug != "" {
-		return resourceEnvironment
-	}
-	if targetSlug != "" {
-		return resourceTarget
-	}
-	return resourceProject
-}
-
 // levelHasSecrets reports whether the deepest provided level already has a
 // secrets blob stored.
 func levelHasSecrets(ctx context.Context, client *dotenv.Client, projectSlug, targetSlug, environmentSlug string) (bool, error) {
@@ -408,7 +398,7 @@ func levelHasSecrets(ctx context.Context, client *dotenv.Client, projectSlug, ta
 	if err != nil || resp == nil {
 		return false, err
 	}
-	lvl, ok := resp.Data.Attributes.Levels[deepestLevel(targetSlug, environmentSlug)]
+	lvl, ok := resp.Data.Attributes.Levels[secrets.Path{Target: targetSlug, Environment: environmentSlug}.Level()]
 	return ok && lvl.Content != "", nil
 }
 

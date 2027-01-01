@@ -37,3 +37,20 @@ func TestGeneratedOutputParsesBackToTheSameValues(t *testing.T) {
 		assert.Equal(t, want, parsed[key], "key %s", key)
 	}
 }
+
+func TestParseRefusesTrailingData(t *testing.T) {
+	for _, content := range []string{`{"A":"x"} trailing`, `{"A":"x"}{"B":"y"}`} {
+		if _, err := NewHandler(nil).ParseString(content); err == nil {
+			t.Errorf("ParseString(%q) accepted trailing data", content)
+		}
+	}
+	if _, err := NewHandler(nil).ParseString("{\"A\":\"x\"}\n"); err != nil {
+		t.Errorf("trailing whitespace refused: %v", err)
+	}
+}
+
+func TestParseKeepsNumberLiterals(t *testing.T) {
+	got, err := NewHandler(nil).ParseString(`{"A":12345678901234567890,"B":1.0,"C":1e21,"D":-0.50}`)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"A": "12345678901234567890", "B": "1.0", "C": "1e21", "D": "-0.50"}, got)
+}

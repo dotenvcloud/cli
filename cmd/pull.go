@@ -2,15 +2,12 @@ package cmd
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -18,10 +15,12 @@ import (
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
-	"github.com/dotenvcloud/cli/internal/formats/env"
+	"github.com/dotenvcloud/cli/internal/formats"
+	_ "github.com/dotenvcloud/cli/internal/formats/env" // registers the env handler
 	"github.com/dotenvcloud/cli/internal/formats/interpolation"
-	jsonformat "github.com/dotenvcloud/cli/internal/formats/json"
-	"github.com/dotenvcloud/cli/internal/formats/yaml"
+	_ "github.com/dotenvcloud/cli/internal/formats/json" // registers the json handler
+	_ "github.com/dotenvcloud/cli/internal/formats/yaml" // registers the yaml handler
+	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -119,11 +118,11 @@ func runPull(cmd *cobra.Command, args []string) error {
 		ui.PrintInfof("Pulling secrets from %s...", args[0])
 	}
 
-	secrets, err := fetchAndProcessSecrets(cmd.Context(), client, projectSlug, targetSlug, environmentSlug)
+	values, err := fetchAndProcessSecrets(cmd.Context(), client, projectSlug, targetSlug, environmentSlug)
 	if err != nil {
 		return err
 	}
-	if len(secrets) == 0 {
+	if len(values) == 0 {
 		if !pullQuiet {
 			ui.PrintWarningf("No secrets found")
 		}
@@ -131,10 +130,10 @@ func runPull(cmd *cobra.Command, args []string) error {
 	}
 
 	if pullResolve {
-		secrets = resolveInterpolation(secrets)
+		values = resolveInterpolation(values)
 	}
 
-	output, err := formatSecrets(secrets, pullFormat)
+	output, err := formatSecrets(values, pullFormat)
 	if err != nil {
 		return fmt.Errorf("failed to format secrets as %s: %w", pullFormat, err)
 	}
@@ -161,27 +160,32 @@ func fetchAndProcessSecrets(
 	ctx context.Context, client *dotenv.Client,
 	projectSlug, targetSlug, environmentSlug string,
 ) (map[string]string, error) {
-	hierarchyResp, hResp, err := client.Secrets.GetProjectSecrets(ctx, projectSlug, targetSlug, environmentSlug)
-	if hResp != nil {
-		defer hResp.Body.Close()
-	}
+	path := secrets.Path{Project: projectSlug, Target: targetSlug, Environment: environmentSlug}
+	values, err := secrets.Pull(ctx, client, path, secrets.PullOptions{
+		Merge:   pullMerge,
+		Decrypt: pullDecrypt,
+		Key: func() (secrets.Decrypter, error) {
+			rk, err := resolveEncryptionKey(ctx, client, projectSlug, pullClientKey, promptForClientKey)
+			if err != nil {
+				return nil, err
+			}
+			return rk.cipher()
+		},
+	})
 	if err != nil {
 		return nil, HandleAPIError(err)
 	}
-	if hierarchyResp == nil || len(hierarchyResp.Data.Attributes.Levels) == 0 {
-		return nil, nil
-	}
-	return processHierarchicalSecrets(ctx, hierarchyResp, pullMerge, pullDecrypt, pullClientKey, projectSlug, client)
+	return values, nil
 }
 
-func resolveInterpolation(secrets map[string]string) map[string]string {
-	interpolator := interpolation.NewInterpolator(secrets, nil)
-	resolved, interpErr := interpolator.InterpolateMap(secrets)
+func resolveInterpolation(values map[string]string) map[string]string {
+	interpolator := interpolation.NewInterpolator(values, nil)
+	resolved, interpErr := interpolator.InterpolateMap(values)
 	if interpErr != nil {
 		if !pullQuiet {
 			ui.PrintWarningf("Failed to resolve some variables: %v", interpErr)
 		}
-		return secrets
+		return values
 	}
 	return resolved
 }
@@ -268,208 +272,18 @@ func writeNewBackup(path string) (string, error) {
 	}
 }
 
-// processHierarchicalSecrets processes the hierarchical response from the API
-func processHierarchicalSecrets(
-	ctx context.Context,
-	resp *dotenv.SecretsHierarchyResponse,
-	merge, decrypt bool,
-	clientKeyPath, projectSlug string,
-	client *dotenv.Client,
-) (map[string]string, error) {
-	// Get encryption key if decryption is requested AND at least one level
-	// actually carries encrypted content. Plaintext-only responses don't need
-	// a server round-trip for the key.
-	needsKey := false
-	if resp != nil {
-		for _, lvl := range resp.Data.Attributes.Levels {
-			if lvl.Encrypted {
-				needsKey = true
-				break
-			}
-		}
-	}
-
-	var c *projectCipher
-	if decrypt && needsKey {
-		rk, err := resolveEncryptionKey(ctx, client, projectSlug, clientKeyPath, promptForClientKey)
-		if err != nil {
-			return nil, err
-		}
-		c, err = rk.cipher()
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	// Determine target level for non-merge operations
-	targetLevel := ""
-	if !merge {
-		targetLevel = determineTargetLevel(resp.Meta.Hierarchy)
-	}
-
-	// Process levels and merge secrets
-	return processSecretLevels(resp, merge, decrypt, c, targetLevel)
-}
-
-// determineTargetLevel determines which level to use when not merging
-func determineTargetLevel(hierarchy struct {
-	Project     string  `json:"project"`
-	Target      *string `json:"target"`
-	Environment *string `json:"environment"`
-}) string {
-	if hierarchy.Environment != nil && *hierarchy.Environment != "" {
-		return resourceEnvironment
-	}
-	if hierarchy.Target != nil && *hierarchy.Target != "" {
-		return resourceTarget
-	}
-	return resourceProject
-}
-
-// processSecretLevels processes each level and returns merged or single-level secrets
-func processSecretLevels(
-	resp *dotenv.SecretsHierarchyResponse,
-	merge, decrypt bool,
-	c *projectCipher,
-	targetLevel string,
-) (map[string]string, error) {
-	allSecrets := make(map[string]string)
-
-	// Order matters for merging: project -> target -> environment
-	levelOrder := []string{resourceProject, resourceTarget, resourceEnvironment}
-
-	for _, levelName := range levelOrder {
-		level, exists := resp.Data.Attributes.Levels[levelName]
-		if !exists || level.Content == "" {
-			continue
-		}
-
-		// Skip this level if we're only getting a specific level
-		if !merge && levelName != targetLevel {
-			continue
-		}
-
-		// Process this level
-		levelSecrets, err := processLevel(levelName, level, decrypt, c, resp.Data.Attributes.Format)
-		if err != nil {
-			// Log warning but continue processing other levels
-			ui.PrintWarningf("Failed to process %s level: %v", levelName, err)
-			continue
-		}
-
-		if merge {
-			// Merge with existing secrets (later levels override earlier ones)
-			maps.Copy(allSecrets, levelSecrets)
-		} else {
-			// Just use this level's secrets
-			allSecrets = levelSecrets
-		}
-	}
-
-	return allSecrets, nil
-}
-
-// processLevel processes a single level and returns its secrets
-func processLevel(levelName string, level dotenv.SecretLevel, decrypt bool, c *projectCipher, format string) (map[string]string, error) {
-	content := level.Content
-
-	// Decrypt if necessary
-	if decrypt && level.Encrypted {
-		if c == nil {
-			return nil, fmt.Errorf("cannot decrypt %s level: encryption key not provided", levelName)
-		}
-
-		decrypted, err := c.decrypt(content)
-		if err != nil {
-			return nil, fmt.Errorf("failed to decrypt %s level secrets: %w", levelName, err)
-		}
-		content = decrypted
-	}
-
-	// Parse the content
-	return parseSecretContent(content, format)
-}
-
-// parseSecretContent parses the decrypted content based on format
-func parseSecretContent(content, format string) (map[string]string, error) {
-	switch format {
-	case formatENV, "":
-		// Use the existing env parser for proper .env format handling
-		parser := env.NewParser(nil)
-		return parser.Parse(strings.NewReader(content))
-	case formatJSON:
-		// Parse JSON format
-		var jsonSecrets map[string]string
-		if err := json.Unmarshal([]byte(content), &jsonSecrets); err != nil {
-			return nil, fmt.Errorf("invalid JSON format in secrets: %w", err)
-		}
-		return jsonSecrets, nil
-	default:
-		return nil, fmt.Errorf("unsupported secret format '%s': expected 'env' or 'json'", format)
-	}
-}
-
-var dockerfileEscaper = strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`)
-
-func dockerfileEnvValue(key, value string) (string, error) {
-	if strings.ContainsAny(value, "\r\n") {
-		return "", fmt.Errorf("secret %s contains a line break, which a Dockerfile ENV instruction cannot hold", key)
-	}
-	return dockerfileEscaper.Replace(value), nil
-}
-
-func formatSecrets(secrets map[string]string, format string) (string, error) {
+func formatSecrets(values map[string]string, format string) (string, error) {
 	switch strings.ToLower(format) {
 	case formatENV:
-		gen := env.NewGenerator(nil)
-		return gen.GenerateString(secrets)
-
+		return formats.DefaultRegistry.Generate(formats.FormatENV, values)
 	case formatJSON:
-		gen := jsonformat.NewHandler(nil)
-		return gen.GenerateString(secrets)
-
+		return formats.DefaultRegistry.Generate(formats.FormatJSON, values)
 	case formatYAML, "yml":
-		gen := yaml.NewHandler(nil)
-		return gen.GenerateString(secrets)
-
-	case "shell":
-		// Sort keys for consistent output
-		keys := make([]string, 0, len(secrets))
-		for k := range secrets {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-
-		var lines []string
-		for _, k := range keys {
-			v := secrets[k]
-			// Properly escape for shell
-			escaped := strings.ReplaceAll(v, `\`, `\\`)
-			escaped = strings.ReplaceAll(escaped, `"`, `\"`)
-			escaped = strings.ReplaceAll(escaped, `$`, `\$`)
-			escaped = strings.ReplaceAll(escaped, "`", "\\`")
-			lines = append(lines, `export `+k+`="`+escaped+`"`)
-		}
-		return strings.Join(lines, "\n") + "\n", nil
-
-	case "dockerfile":
-		// Sort keys for consistent output
-		keys := make([]string, 0, len(secrets))
-		for k := range secrets {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-
-		var lines []string
-		for _, k := range keys {
-			escaped, err := dockerfileEnvValue(k, secrets[k])
-			if err != nil {
-				return "", err
-			}
-			lines = append(lines, `ENV `+k+`="`+escaped+`"`)
-		}
-		return strings.Join(lines, "\n") + "\n", nil
-
+		return formats.DefaultRegistry.Generate(formats.FormatYAML, values)
+	case string(formats.FormatShell):
+		return formats.GenerateShell(values), nil
+	case string(formats.FormatDocker):
+		return formats.GenerateDockerfile(values)
 	default:
 		return "", fmt.Errorf("unsupported output format '%s': valid formats are env, json, yaml, shell, dockerfile", format)
 	}

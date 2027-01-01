@@ -190,7 +190,7 @@ func reencryptVersion(
 		return "", false, nil // undecryptable with the supplied key — caller skips
 	}
 
-	cipher, eerr := current.encrypt(plaintext)
+	cipher, eerr := current.Encrypt(plaintext)
 	if eerr != nil {
 		return "", false, fmt.Errorf("failed to re-encrypt: %w", eerr)
 	}

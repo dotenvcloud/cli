@@ -248,11 +248,11 @@ func requireSaltedCipher(t *testing.T, c *projectCipher, key string) {
 	stored, err := dotenv.EncryptWithDataKey("A=1", dataKey)
 	require.NoError(t, err)
 
-	plaintext, err := c.decrypt(stored)
+	plaintext, err := c.Decrypt(stored)
 	require.NoError(t, err)
 	require.Equal(t, "A=1", plaintext)
 
-	written, err := c.encrypt("B=2")
+	written, err := c.Encrypt("B=2")
 	require.NoError(t, err)
 	plaintext, err = dotenv.DecryptWithKey(written, key, encKeyTestSalt, encKeyTestIters)
 	require.NoError(t, err)
@@ -270,11 +270,11 @@ func TestProjectCipherWithoutSalt(t *testing.T) {
 
 		stored, err := dotenv.EncryptWithStrictKey("A=1", []byte(serverKey))
 		require.NoError(t, err)
-		plaintext, err := c.decrypt(stored)
+		plaintext, err := c.Decrypt(stored)
 		require.NoError(t, err)
 		require.Equal(t, "A=1", plaintext)
 
-		written, err := c.encrypt("B=2")
+		written, err := c.Encrypt("B=2")
 		require.NoError(t, err)
 		plaintext, err = dotenv.DecryptWithLegacyProjectKey(written, serverKey) //nolint:staticcheck // key without a salt
 		require.NoError(t, err)
@@ -288,7 +288,7 @@ func TestProjectCipherWithoutSalt(t *testing.T) {
 
 		stored, err := dotenv.EncryptWithStrictKey("A=1", []byte(serverKey))
 		require.NoError(t, err)
-		plaintext, err := c.decrypt(stored)
+		plaintext, err := c.Decrypt(stored)
 		require.NoError(t, err)
 		require.Equal(t, "A=1", plaintext)
 
@@ -306,7 +306,7 @@ func TestOldKeyAndCurrentKeyDecryptTheSameWay(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c, err := resolvedKey{key: key, proofSalt: hist.KeyCheckSalt, proofIters: hist.KeyCheckIterations}.cipher()
 			require.NoError(t, err)
-			written, err := c.encrypt("A=1")
+			written, err := c.Encrypt("A=1")
 			require.NoError(t, err)
 
 			plaintext, err := decryptUnderOldKey(written, key, hist)

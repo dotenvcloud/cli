@@ -33,14 +33,14 @@ type projectCipher struct {
 	legacyKey string
 }
 
-func (c *projectCipher) encrypt(plaintext string) (string, error) {
+func (c *projectCipher) Encrypt(plaintext string) (string, error) {
 	if c.dataKey != nil {
 		return dotenv.EncryptWithDataKey(plaintext, c.dataKey)
 	}
 	return dotenv.EncryptWithStrictKey(plaintext, []byte(c.legacyKey))
 }
 
-func (c *projectCipher) decrypt(ciphertext string) (string, error) {
+func (c *projectCipher) Decrypt(ciphertext string) (string, error) {
 	if c.dataKey != nil {
 		return dotenv.DecryptWithDataKey(ciphertext, c.dataKey)
 	}
@@ -390,7 +390,7 @@ func decryptUnderOldKey(content, keyValue string, hist *dotenv.EncryptionKeyVers
 	if err != nil {
 		return "", err
 	}
-	return c.decrypt(content)
+	return c.Decrypt(content)
 }
 
 // isCiphertext reports whether value has the base64(IV + ciphertext + tag)

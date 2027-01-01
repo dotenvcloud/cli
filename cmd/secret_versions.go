@@ -14,6 +14,7 @@ import (
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
+	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -222,7 +223,7 @@ func fetchAndDecryptVersion(ctx context.Context, keys *keyResolver, versionID st
 		if cErr != nil {
 			return "", cErr
 		}
-		return c.decrypt(version.Content)
+		return c.Decrypt(version.Content)
 	}
 
 	// Version under a rotated key.
@@ -261,15 +262,7 @@ func fetchAndDecryptCurrentLevel(ctx context.Context, keys *keyResolver, target,
 
 	// A version is per-level, so compare against that same level's own live blob
 	// (the deepest requested level), not the parent-merged view.
-	levelName := resourceProject
-	switch {
-	case environment != "":
-		levelName = resourceEnvironment
-	case target != "":
-		levelName = resourceTarget
-	}
-
-	level, ok := resp.Data.Attributes.Levels[levelName]
+	level, ok := resp.Data.Attributes.Levels[secrets.Path{Target: target, Environment: environment}.Level()]
 	if !ok || level.Content == "" {
 		return "", nil
 	}
@@ -281,7 +274,7 @@ func fetchAndDecryptCurrentLevel(ctx context.Context, keys *keyResolver, target,
 	if err != nil {
 		return "", err
 	}
-	return c.decrypt(level.Content)
+	return c.Decrypt(level.Content)
 }
 
 func newVersionKeyResolver(client *dotenv.Client, project string) *keyResolver {
@@ -363,11 +356,11 @@ func runSecretDiff(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	fromMap, err := parseSecretContent(fromPlain, formatENV)
+	fromMap, err := secrets.Parse(fromPlain, formatENV)
 	if err != nil {
 		return fmt.Errorf("version %s: %w", fromVersion, err)
 	}
-	toMap, err := parseSecretContent(toPlain, formatENV)
+	toMap, err := secrets.Parse(toPlain, formatENV)
 	if err != nil {
 		return fmt.Errorf("%s: %w", toLabel, err)
 	}
