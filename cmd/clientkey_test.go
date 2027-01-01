@@ -41,25 +41,7 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		keyObj := map[string]any{
-			"managed":              managedClient,
-			"version":              1,
-			"key_check_salt":       encKeyTestSalt,
-			"key_check_iterations": encKeyTestIters,
-		}
-		if !clientManaged {
-			// Server-managed now also returns the data-key salt/iterations (unified
-			// PBKDF2 derivation) alongside the key value.
-			keyObj["managed"] = managedServer
-			keyObj["key"] = key
-		}
-		content, _ := json.Marshal(map[string]any{"key": keyObj})
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"data": map[string]any{
-				"type":       "encryption_keys",
-				"attributes": map[string]any{"content": string(content), "format": formatJSON},
-			},
-		})
+		_ = json.NewEncoder(w).Encode(encryptionKeyDoc(encKeyObject(clientManaged, key)))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -68,6 +50,33 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 		dotenv.WithAPIKey("test-key"),
 		dotenv.WithOrganization("test-org"),
 	)
+}
+
+// encKeyObject is the key descriptor the API serves: a client-managed one
+// carries only the proof params, a server-managed one also the key.
+func encKeyObject(clientManaged bool, key string) map[string]any {
+	keyObj := map[string]any{
+		"managed":              managedClient,
+		"version":              1,
+		"key_check_salt":       encKeyTestSalt,
+		"key_check_iterations": encKeyTestIters,
+	}
+	if !clientManaged {
+		keyObj["managed"] = managedServer
+		keyObj["key"] = key
+	}
+	return keyObj
+}
+
+// apiDoc is a JSON:API document with one resource.
+func apiDoc(resourceType string, attributes any) map[string]any {
+	return map[string]any{"data": map[string]any{"type": resourceType, "id": "1", "attributes": attributes}}
+}
+
+// encryptionKeyDoc is the encryption-key response for the key object.
+func encryptionKeyDoc(key map[string]any) map[string]any {
+	content, _ := json.Marshal(map[string]any{"key": key})
+	return apiDoc("encryption_keys", map[string]any{"content": string(content), "format": formatJSON})
 }
 
 // captureUI redirects ui.Stderr to a buffer for the test so warning/info output

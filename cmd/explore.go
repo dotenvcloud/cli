@@ -16,6 +16,11 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
+var (
+	exploreInput         = ui.Input
+	exploreInputWithHelp = ui.InputWithHelp
+)
+
 // exploreOptions holds the explore command's flags.
 type exploreOptions struct {
 	action string
@@ -176,7 +181,7 @@ func handleExploreCopy(ctx context.Context, selectedPath string) {
 }
 
 func handleExplorePull(cmd *cobra.Command, pull *pullOptions, selectedPath string, levelOnly bool) (bool, error) {
-	outputFile, err := ui.InputWithHelp(
+	outputFile, err := exploreInputWithHelp(
 		"Enter output file path (or press Enter for terminal output)",
 		"",
 		"Specify a file path to save secrets (e.g., .env, secrets.env), or press Enter to display in terminal",
@@ -213,12 +218,12 @@ func handleExplorePull(cmd *cobra.Command, pull *pullOptions, selectedPath strin
 
 func handleExplorePush(cmd *cobra.Command, selectedPath string) (bool, error) {
 	ui.PrintInfof("Running: dotenv push for %s", selectedPath)
-	file, err := ui.Input("Enter file to push", ".env", nil)
+	file, err := exploreInput("Enter file to push", ".env", nil)
 	if err != nil {
 		ui.PrintErrorf("Failed to get file input: %v", err)
 		return false, nil
 	}
-	return true, runPush(cmd, newPushOptions(), []string{file, selectedPath})
+	return true, runPush(cmd, newPushOptions(), []string{selectedPath, file})
 }
 
 // copyToClipboard copies text to the system clipboard
