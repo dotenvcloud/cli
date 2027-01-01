@@ -77,7 +77,7 @@ func runExplore(cmd *cobra.Command, args []string) error {
 	warnAllUnloadedChildren(startNode)
 
 	explorer := interactive.NewExplorer(startNode, builder, client)
-	return runExplorerLoop(ctx, cmd, explorer, client, newPullOptions())
+	return runExplorerLoop(ctx, cmd, explorer, client)
 }
 
 func buildStartNode(ctx context.Context, builder *hierarchy.Builder, startPath string) (*hierarchy.Node, error) {
@@ -120,9 +120,7 @@ func buildStartNodeFromPath(ctx context.Context, builder *hierarchy.Builder, pat
 	}
 }
 
-func runExplorerLoop(
-	ctx context.Context, cmd *cobra.Command, explorer *interactive.Explorer, client *dotenv.Client, pull *pullOptions,
-) error {
+func runExplorerLoop(ctx context.Context, cmd *cobra.Command, explorer *interactive.Explorer, client *dotenv.Client) error {
 	for {
 		selectedPath, action, err := explorer.Run()
 		if err != nil {
@@ -133,7 +131,7 @@ func runExplorerLoop(
 			return err
 		}
 
-		done, err := handleExplorerAction(ctx, cmd, client, pull, action, selectedPath)
+		done, err := handleExplorerAction(ctx, cmd, client, action, selectedPath)
 		if done {
 			return err
 		}
@@ -141,7 +139,7 @@ func runExplorerLoop(
 }
 
 func handleExplorerAction(
-	ctx context.Context, cmd *cobra.Command, client *dotenv.Client, pull *pullOptions,
+	ctx context.Context, cmd *cobra.Command, client *dotenv.Client,
 	action interactive.Action, selectedPath string,
 ) (bool, error) {
 	switch action {
@@ -149,9 +147,9 @@ func handleExplorerAction(
 		handleExploreCopy(ctx, selectedPath)
 		return false, nil
 	case interactive.ActionPull:
-		return handleExplorePull(cmd, pull, selectedPath, false)
+		return handleExplorePull(cmd, selectedPath, false)
 	case interactive.ActionPullLevelOnly:
-		return handleExplorePull(cmd, pull, selectedPath, true)
+		return handleExplorePull(cmd, selectedPath, true)
 	case interactive.ActionPush:
 		return handleExplorePush(cmd, selectedPath)
 	case interactive.ActionView:
@@ -180,7 +178,7 @@ func handleExploreCopy(ctx context.Context, selectedPath string) {
 	ui.PrintSuccessf("Copied to clipboard: %s", selectedPath)
 }
 
-func handleExplorePull(cmd *cobra.Command, pull *pullOptions, selectedPath string, levelOnly bool) (bool, error) {
+func handleExplorePull(cmd *cobra.Command, selectedPath string, levelOnly bool) (bool, error) {
 	outputFile, err := exploreInputWithHelp(
 		"Enter output file path (or press Enter for terminal output)",
 		"",
@@ -192,8 +190,9 @@ func handleExplorePull(cmd *cobra.Command, pull *pullOptions, selectedPath strin
 		return false, nil
 	}
 
-	pull.output = outputFile
-	pull.levelOnly = levelOnly
+	opts := newPullOptions()
+	opts.output = outputFile
+	opts.levelOnly = levelOnly
 
 	flagSuffix := ""
 	if levelOnly {
@@ -205,9 +204,7 @@ func handleExplorePull(cmd *cobra.Command, pull *pullOptions, selectedPath strin
 		ui.PrintInfof("Running: dotenv pull %s%s", selectedPath, flagSuffix)
 	}
 
-	err = runPull(cmd, pull, []string{selectedPath})
-	pull.output = ""
-	pull.levelOnly = false
+	err = runPull(cmd, opts, []string{selectedPath})
 
 	if err != nil {
 		ShowErrorWithHelp(err)

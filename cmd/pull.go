@@ -106,10 +106,6 @@ at more specific levels.`,
 }
 
 func runPull(cmd *cobra.Command, opts *pullOptions, args []string) error {
-	if opts.levelOnly {
-		opts.merge = false
-	}
-
 	printActiveIdentity()
 
 	projectSlug, targetSlug, environmentSlug, err := parsePullPath(args[0])
@@ -170,7 +166,7 @@ func fetchAndProcessSecrets(
 ) (map[string]string, error) {
 	path := secrets.Path{Project: projectSlug, Target: targetSlug, Environment: environmentSlug}
 	values, err := secrets.Pull(ctx, client, path, secrets.PullOptions{
-		Merge:   opts.merge,
+		Merge:   opts.merge && !opts.levelOnly,
 		Decrypt: opts.decrypt,
 		Key: func() (secrets.Decrypter, error) {
 			rk, err := resolveEncryptionKey(ctx, client, projectSlug, opts.clientKey, promptForClientKey)
