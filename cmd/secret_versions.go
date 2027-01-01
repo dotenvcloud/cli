@@ -208,10 +208,7 @@ func fetchAndDecryptVersion(ctx context.Context, keys *keyResolver, versionID st
 	}
 
 	// Active key descriptor: tells us whether the version is under the current key.
-	activeDesc, descResp, err := client.Encryption.GetEncryptionKey(ctx, keys.project)
-	if descResp != nil {
-		defer descResp.Body.Close()
-	}
+	activeDesc, err := keys.descriptor(ctx)
 	if err != nil {
 		return "", HandleAPIError(err)
 	}

@@ -214,9 +214,17 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
+	keys := &keyResolver{
+		client:        client,
+		project:       project,
+		clientKeyFlag: keyCurrentClient,
+		oldKeys:       keyOldKeys,
+		prompt:        promptForClientKey,
+	}
+
 	// Current key: client-managed projects resolve it locally; server-managed
 	// projects don't need this command at all.
-	clientManaged, err := projectIsClientManaged(ctx, client, project)
+	clientManaged, err := keys.clientManaged(ctx)
 	if err != nil {
 		return err
 	}
@@ -227,7 +235,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 		)
 	}
 
-	current, err := resolveEncryptionKey(ctx, client, project, keyCurrentClient, promptForClientKey)
+	current, err := keys.currentKey(ctx)
 	if err != nil {
 		return err
 	}
@@ -252,9 +260,6 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 		byVersion[k.Version] = k
 	}
 
-	// Old keys are resolved (and proof-verified) once per key version.
-	resolvedOld := map[string]string{}
-
 	totalUpdated := 0
 	for {
 		pending, remaining, resp, perr := client.Encryption.ListPendingReencrypt(ctx, project, 100)
@@ -270,14 +275,9 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 
 		batch := make([]dotenv.ReencryptedVersion, 0, len(pending))
 		for _, p := range pending {
-			oldKeyValue, ok := resolvedOld[p.KeyVersion]
-			if !ok {
-				hist := byVersion[p.KeyVersion]
-				oldKeyValue, perr = resolveOldClientKey(p.KeyVersion, hist, p.Content, keyOldKeys, promptForClientKey)
-				if perr != nil {
-					return perr
-				}
-				resolvedOld[p.KeyVersion] = oldKeyValue
+			oldKeyValue, kerr := keys.oldKey(p.KeyVersion, byVersion[p.KeyVersion], p.Content)
+			if kerr != nil {
+				return kerr
 			}
 
 			cipher, decrypted, rerr := reencryptVersion(p.Content, oldKeyValue, currentCipher, byVersion[p.KeyVersion])

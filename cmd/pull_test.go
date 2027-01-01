@@ -36,6 +36,7 @@ const (
 	fieldKey               = "key"
 	managedClient          = "client"
 	fieldManaged           = "managed"
+	fieldData              = "data"
 )
 
 func TestPullCommand(t *testing.T) {
@@ -207,7 +208,7 @@ func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
 
 func jsonAPIDocument(resourceType string, attributes map[string]any) map[string]any {
 	return map[string]any{
-		"data": map[string]any{
+		fieldData: map[string]any{
 			"type":       resourceType,
 			"attributes": attributes,
 		},

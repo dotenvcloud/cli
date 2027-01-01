@@ -89,69 +89,21 @@ func (rk resolvedKey) writeProof() (string, error) {
 	return proof, nil
 }
 
-// resolveEncryptionKey returns the project encryption key as a RAW STRING — it
-// is never hex/base64-decoded, because the platform contract derives the AES
-// key from the key string's bytes (see dotenv.DeriveDataKey). Decoding it
-// here would break decryption of data written by the web app and JS SDK.
-//
-// It first fetches the key descriptor to learn the storage mode:
-//
-//   - server-managed: the server hands back the key; any --client-key is ignored.
-//   - client-managed: the server returns only the proof params (no key), so the
-//     key is resolved from the --client-key file, then the
-//     DOTENV_CLIENT_KEY env var, then the interactive prompt.
-//
-// prompt is injected so the client-managed branch can be exercised in tests
-// without a TTY.
+// resolveEncryptionKey resolves the project's current key; see
+// keyResolver.currentKey.
 func resolveEncryptionKey(
 	ctx context.Context,
 	client *dotenv.Client,
 	projectSlug, clientKeyFlag string,
 	prompt func() (string, error),
 ) (resolvedKey, error) {
-	desc, resp, err := client.Encryption.GetEncryptionKey(ctx, projectSlug)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	if err != nil {
-		if dotenv.IsNotFound(err) {
-			return resolvedKey{}, fmt.Errorf("encryption key not found for project '%s'. The project may not have encryption enabled", projectSlug)
-		}
-		return resolvedKey{}, HandleAPIError(err)
-	}
-
-	// Server-managed: the server hands back the key value AND the data-key
-	// salt/iterations so we derive the same unified PBKDF2 AES key as the browser.
-	if !desc.IsClientManaged && desc.Managed != managedClient {
-		if clientKeyFlag != "" {
-			ui.PrintWarningf("project '%s' is server-managed; ignoring --client-key and using the server key.", projectSlug)
-		}
-		return resolvedKey{
-			key:        desc.Key,
-			managed:    managedServer,
-			proofSalt:  desc.KeyCheckSalt,
-			proofIters: desc.KeyCheckIterations,
-		}, nil
-	}
-
-	// Client-managed: resolve the key locally and carry the proof params.
-	key, kerr := resolveClientKeyValue(
-		clientKeyFlag, prompt,
-		"This project uses client-managed encryption. Please provide your encryption key.",
-	)
-	if kerr != nil {
-		return resolvedKey{}, kerr
-	}
-	return resolvedKey{
-		key:        key,
-		managed:    managedClient,
-		proofSalt:  desc.KeyCheckSalt,
-		proofIters: desc.KeyCheckIterations,
-	}, nil
+	keys := &keyResolver{client: client, project: projectSlug, clientKeyFlag: clientKeyFlag, prompt: prompt}
+	return keys.currentKey(ctx)
 }
 
-// keyResolver resolves a project's current key and each old key version at
-// most once per run, so one command never asks for the same key twice.
+// keyResolver resolves a project's key descriptor, its current key and each
+// old key version at most once per run, so one command never fetches or asks
+// for the same key twice.
 type keyResolver struct {
 	client        *dotenv.Client
 	project       string
@@ -159,15 +111,94 @@ type keyResolver struct {
 	oldKeys       []string
 	prompt        func() (string, error)
 
-	current *projectCipher
-	old     map[string]string
+	desc   *dotenv.EncryptionKey
+	key    *resolvedKey
+	cipher *projectCipher
+	old    map[string]string
+}
+
+func (r *keyResolver) descriptor(ctx context.Context) (*dotenv.EncryptionKey, error) {
+	if r.desc != nil {
+		return r.desc, nil
+	}
+	desc, resp, err := r.client.Encryption.GetEncryptionKey(ctx, r.project)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	r.desc = desc
+	return desc, nil
+}
+
+func isClientManaged(desc *dotenv.EncryptionKey) bool {
+	return desc.IsClientManaged || desc.Managed == managedClient
+}
+
+// clientManaged reports whether the project uses client-managed encryption.
+func (r *keyResolver) clientManaged(ctx context.Context) (bool, error) {
+	desc, err := r.descriptor(ctx)
+	if err != nil {
+		return false, fmt.Errorf("failed to read the project's encryption key: %w", err)
+	}
+	return isClientManaged(desc), nil
+}
+
+// currentKey returns the project encryption key as a RAW STRING — it is never
+// hex/base64-decoded, because the platform contract derives the AES key from
+// the key string's bytes (see dotenv.DeriveDataKey). Decoding it here would
+// break decryption of data written by the web app and JS SDK.
+//
+// The key descriptor gives the storage mode:
+//
+//   - server-managed: the server hands back the key; any --client-key is ignored.
+//   - client-managed: the server returns only the proof params (no key), so the
+//     key is resolved from the --client-key file, then the
+//     DOTENV_CLIENT_KEY env var, then the interactive prompt.
+//
+// Both modes carry the data-key salt and iterations.
+func (r *keyResolver) currentKey(ctx context.Context) (resolvedKey, error) {
+	if r.key != nil {
+		return *r.key, nil
+	}
+	desc, err := r.descriptor(ctx)
+	if err != nil {
+		if dotenv.IsNotFound(err) {
+			return resolvedKey{}, fmt.Errorf("encryption key not found for project '%s'. The project may not have encryption enabled", r.project)
+		}
+		return resolvedKey{}, HandleAPIError(err)
+	}
+
+	rk := resolvedKey{
+		key:        desc.Key,
+		managed:    managedServer,
+		proofSalt:  desc.KeyCheckSalt,
+		proofIters: desc.KeyCheckIterations,
+	}
+	if !isClientManaged(desc) {
+		if r.clientKeyFlag != "" {
+			ui.PrintWarningf("project '%s' is server-managed; ignoring --client-key and using the server key.", r.project)
+		}
+	} else {
+		key, kerr := resolveClientKeyValue(
+			r.clientKeyFlag, r.prompt,
+			"This project uses client-managed encryption. Please provide your encryption key.",
+		)
+		if kerr != nil {
+			return resolvedKey{}, kerr
+		}
+		rk.key, rk.managed = key, managedClient
+	}
+	r.key = &rk
+	return rk, nil
 }
 
 func (r *keyResolver) currentCipher(ctx context.Context) (*projectCipher, error) {
-	if r.current != nil {
-		return r.current, nil
+	if r.cipher != nil {
+		return r.cipher, nil
 	}
-	rk, err := resolveEncryptionKey(ctx, r.client, r.project, r.clientKeyFlag, r.prompt)
+	rk, err := r.currentKey(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +206,7 @@ func (r *keyResolver) currentCipher(ctx context.Context) (*projectCipher, error)
 	if err != nil {
 		return nil, err
 	}
-	r.current = c
+	r.cipher = c
 	return c, nil
 }
 
@@ -343,16 +374,9 @@ func promptForClientKey() (string, error) {
 }
 
 // projectIsClientManaged reports whether the project uses client-managed
-// encryption (the key descriptor's managed field is "client").
+// encryption.
 func projectIsClientManaged(ctx context.Context, client *dotenv.Client, projectSlug string) (bool, error) {
-	desc, resp, err := client.Encryption.GetEncryptionKey(ctx, projectSlug)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	if err != nil {
-		return false, fmt.Errorf("failed to read the project's encryption key: %w", err)
-	}
-	return desc.IsClientManaged || desc.Managed == managedClient, nil
+	return (&keyResolver{client: client, project: projectSlug}).clientManaged(ctx)
 }
 
 // decryptUnderOldKey decrypts content with an old client key, deriving the data

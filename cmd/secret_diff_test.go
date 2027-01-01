@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -29,11 +30,12 @@ func TestSecretDiffResolvesTheCurrentKeyOnce(t *testing.T) {
 	const fromVersion, toVersion = "v1", "v2"
 	versions := map[string]string{fromVersion: encrypt("A=1\n"), toVersion: encrypt("A=2\n")}
 
+	var keyReads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if id, ok := strings.CutPrefix(r.URL.Path, "/api/v1/test-org/secrets/versions/"); ok {
 			doc := jsonAPIDocument("secret_versions", map[string]any{"action": "update"})
-			data, _ := doc["data"].(map[string]any)
+			data, _ := doc[fieldData].(map[string]any)
 			data["id"] = id
 			data[fieldContent] = versions[id]
 			data[fieldKey] = map[string]any{fieldVersion: "1", fieldManaged: managedClient, "is_active": true}
@@ -41,6 +43,7 @@ func TestSecretDiffResolvesTheCurrentKeyOnce(t *testing.T) {
 			return
 		}
 		if r.URL.Path == testEncKeyPath {
+			keyReads.Add(1)
 			_ = json.NewEncoder(w).Encode(clientManagedKeyDocument())
 			return
 		}
@@ -53,6 +56,7 @@ func TestSecretDiffResolvesTheCurrentKeyOnce(t *testing.T) {
 		"version against current": {fromVersion},
 	} {
 		t.Run(name, func(t *testing.T) {
+			keyReads.Store(0)
 			tc := helpers.NewTestConfig(t)
 			writePullTestConfig(t, tc, server.URL)
 			t.Setenv(config.EnvClientKey, keyStr)
@@ -65,6 +69,7 @@ func TestSecretDiffResolvesTheCurrentKeyOnce(t *testing.T) {
 			require.NoError(t, rootCmd.Execute())
 			require.Equal(t, 1, strings.Count(stdout.String(), "client key read from "+config.EnvClientKey), stdout.String())
 			require.Contains(t, stdout.String(), "~ A: 1 -> ")
+			require.Equal(t, int32(1), keyReads.Load())
 		})
 	}
 }
