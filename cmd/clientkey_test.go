@@ -25,6 +25,7 @@ import (
 const (
 	encKeyTestSalt  = "AAAAAAAAAAAAAAAAAAAAAA==" // 16 zero bytes, base64
 	encKeyTestIters = 600000
+	testClientKey   = "myclientkey"
 )
 
 // newEncKeyServer returns a dotenv client pointed at a server whose
@@ -130,14 +131,9 @@ func TestResolveEncryptionKey(t *testing.T) {
 		require.Equal(t, encKeyTestSalt, got.proofSalt)
 		require.Equal(t, encKeyTestIters, got.proofIters)
 
-		// Unified derivation: the AES key is PBKDF2(key, salt, iters) — identical to
-		// the browser — NOT the raw server key.
-		dk, err := got.dataKey()
+		c, err := got.cipher()
 		require.NoError(t, err)
-		want, err := dotenv.DeriveDataKey("serverkey123", encKeyTestSalt, encKeyTestIters)
-		require.NoError(t, err)
-		require.Equal(t, string(want), dk)
-		require.NotEqual(t, "serverkey123", dk)
+		requireSaltedCipher(t, c, "serverkey123")
 	})
 
 	t.Run("client-managed flag file supplies the key and carries the proof params", func(t *testing.T) {
@@ -205,8 +201,8 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		client := newEncKeyServer(t, false, "serverkey")
 		got, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
 		require.NoError(t, err)
-		require.Equal(t, "", got)
-		require.Equal(t, dotenv.KeyProofs{}, proof)
+		require.Nil(t, got)
+		require.Empty(t, proof)
 	})
 
 	t.Run("client-managed push derives the key proof from the descriptor params", func(t *testing.T) {
@@ -214,23 +210,90 @@ func TestResolvePushEncryptionKeyPlaintextGuard(t *testing.T) {
 		t.Cleanup(func() { pushEncrypt, pushClientKey = origEnc, origKey })
 		pushEncrypt = true
 		pushClientKey = filepath.Join(t.TempDir(), "client.key")
-		require.NoError(t, os.WriteFile(pushClientKey, []byte("myclientkey"), 0o600))
+		require.NoError(t, os.WriteFile(pushClientKey, []byte(testClientKey), 0o600))
 		_ = captureUI(t)
 		client := newEncKeyServer(t, true, "")
 
-		encKey, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
+		c, proof, err := resolvePushEncryptionKey(ctx, client, "test-project")
 		require.NoError(t, err)
+		requireSaltedCipher(t, c, testClientKey)
 
-		// Client-managed encryption now uses the PBKDF2-derived AES key, not the
-		// raw passphrase, so a weak passphrase is salted and stretched.
-		wantKey, kerr := dotenv.DeriveDataKey("myclientkey", encKeyTestSalt, encKeyTestIters)
-		require.NoError(t, kerr)
-		require.Equal(t, string(wantKey), encKey)
-
-		want, derr := dotenv.DeriveKeyProofs("myclientkey", encKeyTestSalt, encKeyTestIters)
+		want, derr := dotenv.DeriveKeyProof(testClientKey, encKeyTestSalt, encKeyTestIters)
 		require.NoError(t, derr)
 		require.Equal(t, want, proof)
-		require.True(t, strings.HasPrefix(proof.V2, "v2:"))
-		require.NotEmpty(t, proof.Legacy)
+		require.True(t, strings.HasPrefix(proof, "v2:"))
 	})
+}
+
+func requireSaltedCipher(t *testing.T, c *projectCipher, key string) {
+	t.Helper()
+	dataKey, err := dotenv.DeriveDataKey(key, encKeyTestSalt, encKeyTestIters)
+	require.NoError(t, err)
+	stored, err := dotenv.EncryptWithDataKey("A=1", dataKey)
+	require.NoError(t, err)
+
+	plaintext, err := c.decrypt(stored)
+	require.NoError(t, err)
+	require.Equal(t, "A=1", plaintext)
+
+	written, err := c.encrypt("B=2")
+	require.NoError(t, err)
+	plaintext, err = dotenv.DecryptWithKey(written, key, encKeyTestSalt, encKeyTestIters)
+	require.NoError(t, err)
+	require.Equal(t, "B=2", plaintext)
+	_, err = dotenv.DecryptWithLegacyProjectKey(written, key) //nolint:staticcheck // key without a salt
+	require.Error(t, err)
+}
+
+func TestProjectCipherWithoutSalt(t *testing.T) {
+	const serverKey = "52c7e8f043e61267076c35827d6c4be454c70ecac00bf10e79a56d703e32e123"
+
+	t.Run("server-managed key reads and writes data under the padded key", func(t *testing.T) {
+		c, err := resolvedKey{key: serverKey, managed: managedServer}.cipher()
+		require.NoError(t, err)
+
+		stored, err := dotenv.EncryptWithStrictKey("A=1", []byte(serverKey))
+		require.NoError(t, err)
+		plaintext, err := c.decrypt(stored)
+		require.NoError(t, err)
+		require.Equal(t, "A=1", plaintext)
+
+		written, err := c.encrypt("B=2")
+		require.NoError(t, err)
+		plaintext, err = dotenv.DecryptWithLegacyProjectKey(written, serverKey) //nolint:staticcheck // key without a salt
+		require.NoError(t, err)
+		require.Equal(t, "B=2", plaintext)
+	})
+
+	t.Run("client-managed key is refused", func(t *testing.T) {
+		_, err := resolvedKey{key: testClientKey, managed: managedClient}.cipher()
+		require.ErrorContains(t, err, "no salt configured")
+	})
+}
+
+func TestStoreSecretLevelSendsOnlyTheV2KeyProof(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	client := dotenv.NewClient(dotenv.WithBaseURL(srv.URL), dotenv.WithAPIKey("test-key"), dotenv.WithOrganization("test-org"))
+	file := filepath.Join(t.TempDir(), ".env")
+	require.NoError(t, os.WriteFile(file, []byte("A=1\n"), 0o600))
+	_ = captureUI(t)
+
+	rk := resolvedKey{key: testClientKey, managed: managedClient, proofSalt: encKeyTestSalt, proofIters: encKeyTestIters}
+	c, err := rk.cipher()
+	require.NoError(t, err)
+	proof, err := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
+	require.NoError(t, err)
+
+	require.NoError(t, storeSecretLevel(context.Background(), client, "test-project", "", "", file, c, proof, true))
+
+	require.Equal(t, proof, body["key_proof_v2"])
+	require.NotContains(t, body, "key_proof")
+	plaintext, err := dotenv.DecryptWithKey(body["content"].(string), rk.key, rk.proofSalt, rk.proofIters)
+	require.NoError(t, err)
+	require.Equal(t, "A=1\n", plaintext)
 }

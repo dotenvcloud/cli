@@ -289,15 +289,13 @@ func processHierarchicalSecrets(
 		}
 	}
 
-	var encKey string
+	var c *projectCipher
 	if decrypt && needsKey {
 		rk, err := resolveEncryptionKey(ctx, client, projectSlug, clientKeyPath, promptForClientKey)
 		if err != nil {
 			return nil, err
 		}
-		// For client-managed projects this is the PBKDF2-derived AES key (not
-		// the raw passphrase); server-managed returns the server key unchanged.
-		encKey, err = rk.dataKey()
+		c, err = rk.cipher()
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +308,7 @@ func processHierarchicalSecrets(
 	}
 
 	// Process levels and merge secrets
-	return processSecretLevels(resp, merge, decrypt, encKey, targetLevel)
+	return processSecretLevels(resp, merge, decrypt, c, targetLevel)
 }
 
 // determineTargetLevel determines which level to use when not merging
@@ -332,7 +330,7 @@ func determineTargetLevel(hierarchy struct {
 func processSecretLevels(
 	resp *dotenv.SecretsHierarchyResponse,
 	merge, decrypt bool,
-	encKey string,
+	c *projectCipher,
 	targetLevel string,
 ) (map[string]string, error) {
 	allSecrets := make(map[string]string)
@@ -352,7 +350,7 @@ func processSecretLevels(
 		}
 
 		// Process this level
-		levelSecrets, err := processLevel(levelName, level, decrypt, encKey, resp.Data.Attributes.Format)
+		levelSecrets, err := processLevel(levelName, level, decrypt, c, resp.Data.Attributes.Format)
 		if err != nil {
 			// Log warning but continue processing other levels
 			ui.PrintWarningf("Failed to process %s level: %v", levelName, err)
@@ -372,16 +370,16 @@ func processSecretLevels(
 }
 
 // processLevel processes a single level and returns its secrets
-func processLevel(levelName string, level dotenv.SecretLevel, decrypt bool, encKey, format string) (map[string]string, error) {
+func processLevel(levelName string, level dotenv.SecretLevel, decrypt bool, c *projectCipher, format string) (map[string]string, error) {
 	content := level.Content
 
 	// Decrypt if necessary
 	if decrypt && level.Encrypted {
-		if encKey == "" {
+		if c == nil {
 			return nil, fmt.Errorf("cannot decrypt %s level: encryption key not provided", levelName)
 		}
 
-		decrypted, err := dotenv.DecryptWithProjectKey(content, encKey)
+		decrypted, err := c.decrypt(content)
 		if err != nil {
 			return nil, fmt.Errorf("failed to decrypt %s level secrets: %w", levelName, err)
 		}

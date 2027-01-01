@@ -58,10 +58,10 @@ func TestEncryption_GoImplementation(t *testing.T) {
 			key, err := base64.StdEncoding.DecodeString(vector.Key)
 			require.NoError(t, err)
 
-			ciphertext, err := dotenv.Encrypt(vector.Plaintext, key)
+			ciphertext, err := dotenv.EncryptWithDataKey(vector.Plaintext, key)
 			require.NoError(t, err)
 
-			decrypted, err := dotenv.Decrypt(ciphertext, key)
+			decrypted, err := dotenv.DecryptWithDataKey(ciphertext, key)
 			require.NoError(t, err)
 			assert.Equal(t, vector.Plaintext, decrypted)
 
@@ -82,7 +82,7 @@ func TestEncryption_PHPCompatibility(t *testing.T) {
 		require.NoError(t, err)
 
 		plaintext := "Test message for PHP compatibility"
-		ciphertext, err := dotenv.Encrypt(plaintext, key)
+		ciphertext, err := dotenv.EncryptWithDataKey(plaintext, key)
 		require.NoError(t, err)
 
 		// `php -r` expects raw code with no opening/closing tags.
@@ -132,7 +132,7 @@ func TestEncryption_NodeCompatibility(t *testing.T) {
 		require.NoError(t, err)
 
 		plaintext := "Test message for Node.js compatibility"
-		ciphertext, err := dotenv.Encrypt(plaintext, key)
+		ciphertext, err := dotenv.EncryptWithDataKey(plaintext, key)
 		require.NoError(t, err)
 
 		nodeScript := fmt.Sprintf(`
@@ -187,10 +187,10 @@ func TestEncryption_EdgeCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ciphertext, err := dotenv.Encrypt(tt.plaintext, key)
+			ciphertext, err := dotenv.EncryptWithDataKey(tt.plaintext, key)
 			require.NoError(t, err)
 
-			decrypted, err := dotenv.Decrypt(ciphertext, key)
+			decrypted, err := dotenv.DecryptWithDataKey(ciphertext, key)
 			require.NoError(t, err)
 			assert.Equal(t, tt.plaintext, decrypted)
 
@@ -209,16 +209,16 @@ func BenchmarkEncryption_Compatibility(b *testing.B) {
 
 	b.Run("encrypt", func(b *testing.B) {
 		for b.Loop() {
-			if _, err := dotenv.Encrypt(plaintext, key); err != nil {
+			if _, err := dotenv.EncryptWithDataKey(plaintext, key); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
 
 	b.Run("decrypt", func(b *testing.B) {
-		ciphertext, _ := dotenv.Encrypt(plaintext, key)
+		ciphertext, _ := dotenv.EncryptWithDataKey(plaintext, key)
 		for b.Loop() {
-			if _, err := dotenv.Decrypt(ciphertext, key); err != nil {
+			if _, err := dotenv.DecryptWithDataKey(ciphertext, key); err != nil {
 				b.Fatal(err)
 			}
 		}
@@ -273,7 +273,7 @@ func assertForeignEncryptGoDecrypt(t *testing.T, bin, flag, scriptFormat, plaint
 	require.NoError(t, err)
 
 	output := runInterpreter(t, bin, flag, fmt.Sprintf(scriptFormat, base64.StdEncoding.EncodeToString(key), plaintext))
-	decrypted, err := dotenv.Decrypt(strings.TrimSpace(output), key)
+	decrypted, err := dotenv.DecryptWithDataKey(strings.TrimSpace(output), key)
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, decrypted)
 }

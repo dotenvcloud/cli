@@ -80,13 +80,13 @@ func TestPullCommand_Encryption(t *testing.T) {
 
 	// The server returns the project key as a RAW STRING, and the level blob is
 	// encrypted with that key string per the platform contract
-	// (dotenv.EncryptWithProjectKey — never hex/base64-decoded). Use a 64-char
-	// hex key like the real server generates.
+	// (never hex/base64-decoded). A key without a salt is '0'-padded or
+	// truncated to 32 bytes. Use a 64-char hex key like the real server generates.
 	keyStr := "52c7e8f043e61267076c35827d6c4be454c70ecac00bf10e79a56d703e32e123"
 
 	// Encrypt the full env content (server stores the level as one encrypted
 	// blob, not per-key).
-	encrypted, err := dotenv.EncryptWithProjectKey("ENCRYPTED_VAR=decrypted-value", keyStr)
+	encrypted, err := dotenv.EncryptWithStrictKey("ENCRYPTED_VAR=decrypted-value", []byte(keyStr))
 	require.NoError(t, err)
 
 	// Create mock server
@@ -132,7 +132,7 @@ func TestPullCommand_ClientKeyFile(t *testing.T) {
 	keyStr := "myliteralclientkey"
 	derivedKey, err := dotenv.DeriveDataKey(keyStr, testKeyCheckSalt, testKeyCheckIterations)
 	require.NoError(t, err)
-	encrypted, err := dotenv.EncryptWithProjectKey("LITERAL_VAR=ok", string(derivedKey))
+	encrypted, err := dotenv.EncryptWithDataKey("LITERAL_VAR=ok", derivedKey)
 	require.NoError(t, err)
 
 	server := clientManagedProjectServer(t, encrypted)

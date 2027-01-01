@@ -229,11 +229,11 @@ func fetchAndDecryptVersion(
 		if rkErr != nil {
 			return "", rkErr
 		}
-		dataKey, dkErr := rk.dataKey()
-		if dkErr != nil {
-			return "", dkErr
+		c, cErr := rk.cipher()
+		if cErr != nil {
+			return "", cErr
 		}
-		return dotenv.Decrypt(version.Content, []byte(dataKey))
+		return c.decrypt(version.Content)
 	}
 
 	// Version under a rotated key.
@@ -296,11 +296,11 @@ func fetchAndDecryptCurrentLevel(
 	if err != nil {
 		return "", err
 	}
-	dataKey, err := rk.dataKey()
+	c, err := rk.cipher()
 	if err != nil {
 		return "", err
 	}
-	return dotenv.DecryptWithProjectKey(level.Content, dataKey)
+	return c.decrypt(level.Content)
 }
 
 func runSecretShow(cmd *cobra.Command, args []string) error {

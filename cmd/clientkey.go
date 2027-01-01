@@ -25,41 +25,54 @@ type resolvedKey struct {
 	proofIters int    // PBKDF2 iterations
 }
 
-// dataKey returns the actual key bytes to feed the AES-256-GCM layer, as a
-// string (the crypto layer treats the key as raw bytes; padKey is a no-op on a
-// 32-byte input).
-//
-// UNIFIED: both server- and client-managed projects derive the AES key via
-// dotenv.DeriveDataKey(key, salt, iterations). The only difference is custody —
-// for server-managed the server sent us the key; for client-managed the user
-// supplied it. Either way decryption happens here, on the client. A
-// server-managed key with no salt (legacy/pre-unification) falls back to the raw
-// key. Both the CLI and the browser MUST derive this way or they cannot decrypt
-// each other's data.
-func (rk resolvedKey) dataKey() (string, error) {
+// projectCipher encrypts and decrypts a project's secrets. A key with a salt
+// uses the PBKDF2 data key (dotenv.DeriveDataKey); a server-managed key without
+// a salt uses the key string '0'-padded or truncated to 32 bytes.
+type projectCipher struct {
+	dataKey   []byte
+	legacyKey string
+}
+
+func (c *projectCipher) encrypt(plaintext string) (string, error) {
+	if c.dataKey != nil {
+		return dotenv.EncryptWithDataKey(plaintext, c.dataKey)
+	}
+	return dotenv.EncryptWithStrictKey(plaintext, []byte(c.legacyKey))
+}
+
+func (c *projectCipher) decrypt(ciphertext string) (string, error) {
+	if c.dataKey != nil {
+		return dotenv.DecryptWithDataKey(ciphertext, c.dataKey)
+	}
+	return dotenv.DecryptWithLegacyProjectKey(ciphertext, c.legacyKey) //nolint:staticcheck // key without a salt
+}
+
+// cipher returns the project cipher. Both server- and client-managed projects
+// derive the AES key via dotenv.DeriveDataKey(key, salt, iterations); the only
+// difference is custody. Both the CLI and the browser MUST derive this way or
+// they cannot decrypt each other's data.
+func (rk resolvedKey) cipher() (*projectCipher, error) {
 	if rk.proofSalt != "" {
-		aesKey, err := dotenv.DeriveDataKey(rk.key, rk.proofSalt, rk.proofIters)
+		dataKey, err := dotenv.DeriveDataKey(rk.key, rk.proofSalt, rk.proofIters)
 		if err != nil {
-			return "", fmt.Errorf("failed to derive data key: %w", err)
+			return nil, fmt.Errorf("failed to derive data key: %w", err)
 		}
-		return string(aesKey), nil
+		return &projectCipher{dataKey: dataKey}, nil
 	}
 
-	// No salt configured.
 	if rk.managed == managedClient {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"this project's client-managed key has no salt configured; re-establish " +
 				"its encryption key (web key setup) or recreate it with " +
 				"`dotenv project create --storage client`",
 		)
 	}
-	// Server-managed legacy key without a salt: use the raw key (padKey no-op).
-	return rk.key, nil
+	return &projectCipher{legacyKey: rk.key}, nil
 }
 
 // resolveEncryptionKey returns the project encryption key as a RAW STRING — it
 // is never hex/base64-decoded, because the platform contract derives the AES
-// key from the key string's bytes (see dotenv.DeriveProjectKey). Decoding it
+// key from the key string's bytes (see dotenv.DeriveDataKey). Decoding it
 // here would break decryption of data written by the web app and JS SDK.
 //
 // It first fetches the key descriptor to learn the storage mode:
@@ -287,9 +300,9 @@ func decryptUnderOldKey(content, keyValue string, hist *dotenv.EncryptionKeyVers
 		if err != nil {
 			return "", fmt.Errorf("failed to derive the old data key: %w", err)
 		}
-		return dotenv.Decrypt(content, dataKey)
+		return dotenv.DecryptWithDataKey(content, dataKey)
 	}
-	return dotenv.Decrypt(content, []byte(keyValue))
+	return dotenv.DecryptWithLegacyProjectKey(content, keyValue) //nolint:staticcheck // key without a salt
 }
 
 // isCiphertext reports whether value has the base64(IV + ciphertext + tag)

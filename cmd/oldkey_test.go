@@ -31,7 +31,7 @@ func sampleUnder(t *testing.T, key string) string {
 	t.Helper()
 	dataKey, err := dotenv.DeriveDataKey(key, oldKeySalt, 1000)
 	require.NoError(t, err)
-	cipher, err := dotenv.Encrypt("A=1", dataKey)
+	cipher, err := dotenv.EncryptWithDataKey("A=1", dataKey)
 	require.NoError(t, err)
 	return cipher
 }
@@ -96,7 +96,7 @@ func TestResolveOldClientKey(t *testing.T) {
 
 	t.Run("still checks a proof served by an older server", func(t *testing.T) {
 		withProof := oldKeyDescriptor()
-		withProof.KeyCheck, _ = dotenv.DeriveLegacyKeyProof(correct, oldKeySalt, 1000)
+		withProof.KeyCheck, _ = dotenv.DeriveKeyProof(correct, oldKeySalt, 1000)
 
 		_, err := resolveOldClientKey("1", withProof, "", []string{wrongFile}, func() (string, error) { return stillWrongKey, nil })
 		require.Error(t, err)
@@ -109,5 +109,33 @@ func TestResolveOldClientKey(t *testing.T) {
 		key, err := resolveOldClientKey("1", oldKeyDescriptor(), "", []string{keyFile(t, "anything")}, noPrompt)
 		require.NoError(t, err)
 		require.Equal(t, "anything", key)
+	})
+}
+
+func TestReencryptVersionWritesUnderTheCurrentDataKey(t *testing.T) {
+	const newKey = "the-new-key"
+	current, err := resolvedKey{key: newKey, managed: managedClient, proofSalt: encKeyTestSalt, proofIters: encKeyTestIters}.cipher()
+	require.NoError(t, err)
+
+	t.Run("old version under a salted key", func(t *testing.T) {
+		cipher, ok, err := reencryptVersion(sampleUnder(t, "the-old-key"), "the-old-key", current, oldKeyDescriptor())
+		require.NoError(t, err)
+		require.True(t, ok)
+		plaintext, err := dotenv.DecryptWithKey(cipher, newKey, encKeyTestSalt, encKeyTestIters)
+		require.NoError(t, err)
+		require.Equal(t, "A=1", plaintext)
+	})
+
+	t.Run("old version under a key without a salt", func(t *testing.T) {
+		const oldKey = "0123456789abcdef0123456789abcdef"
+		stored, err := dotenv.EncryptWithStrictKey("A=1", []byte(oldKey))
+		require.NoError(t, err)
+
+		cipher, ok, err := reencryptVersion(stored, oldKey, current, nil)
+		require.NoError(t, err)
+		require.True(t, ok)
+		plaintext, err := dotenv.DecryptWithKey(cipher, newKey, encKeyTestSalt, encKeyTestIters)
+		require.NoError(t, err)
+		require.Equal(t, "A=1", plaintext)
 	})
 }
