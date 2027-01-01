@@ -93,20 +93,31 @@ Best practices for context names:
 
 ## Security
 
-### API Key Storage
+### Credential Storage
 
-API keys are encrypted using AES-256-GCM with a machine-specific key derived from:
-- User home directory
-- Username
-- Machine ID
-- Static salt
+API keys and OAuth tokens are saved in the OS keychain:
+- macOS: Keychain
+- Windows: Credential Manager
+- Linux: Secret Service (GNOME Keyring, KWallet)
 
-**Important**: Keys are tied to your machine. Config files cannot be shared between machines.
+The config file then records only which keychain entries belong to each account.
+
+When no keychain is available (for example a server or container without a
+Secret Service), or when `DOTENV_NO_KEYCHAIN=true` is set, credentials are saved
+in the config file instead, encrypted with AES-256-GCM under a key derived from
+your machine and home directory. Credentials saved in the file by an earlier
+version keep working and move to the keychain the next time the configuration is
+saved.
+
+If the saved credentials of an account cannot be read, the CLI skips that account
+and asks you to log in again for it; your other accounts keep working.
+
+**Important**: Credentials are tied to your machine. Config files cannot be shared between machines.
 
 ### Secure Practices
 
 1. **File Permissions**: Config file is created with 0600 (owner read/write only)
-2. **No Plain Text**: API keys are never stored in plain text
+2. **No Plain Text**: API keys and tokens are never stored in plain text
 3. **No Sharing**: Don't commit config files to version control
 4. **Regular Rotation**: Refresh credentials periodically
 
@@ -126,6 +137,9 @@ export DOTENV_API_URL="https://dotenv.example.com"
 
 # Skip TLS verification
 export DOTENV_TLS_SKIP_VERIFY=true
+
+# Save credentials in the config file instead of the OS keychain
+export DOTENV_NO_KEYCHAIN=true
 ```
 
 ### Precedence Order

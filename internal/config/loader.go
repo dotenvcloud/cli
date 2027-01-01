@@ -1,16 +1,20 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 
 	"github.com/dotenvcloud/cli/internal/config/crypto"
 	"github.com/dotenvcloud/cli/internal/constants"
+	"github.com/dotenvcloud/cli/internal/ui"
 )
 
 // Loader handles configuration loading and saving
@@ -61,22 +65,18 @@ func (l *Loader) Load() (*Config, error) {
 		return nil, fmt.Errorf("old configuration format detected. Please run 'dotenv init' to set up the new account system")
 	}
 
-	// Decrypt sensitive credentials in accounts. OAuth tokens are at least as
-	// sensitive as API keys (a refresh token grants 60 days of access) so they
-	// are encrypted at rest too. Token decryption is tolerant of plaintext
-	// values left by configs written before tokens were encrypted, so upgrading
-	// the CLI never bricks an existing login.
 	for name := range config.Accounts {
 		account := config.Accounts[name]
-		if account.Auth.APIKey != "" {
-			decrypted, err := l.crypto.Decrypt(account.Auth.APIKey)
-			if err != nil {
-				return nil, fmt.Errorf("failed to decrypt API key for account %s: %w", name, err)
-			}
-			account.Auth.APIKey = decrypted
+		auth, err := l.readAuth(&account)
+		if err != nil {
+			stored := account.Auth
+			account.unreadableAuth = &stored
+			account.Auth = withoutCredentials(&account.Auth)
+			account.Auth.KeychainID = ""
+			warnUnreadable(name)
+		} else {
+			account.Auth = auth
 		}
-		account.Auth.AccessToken = l.tryDecrypt(account.Auth.AccessToken)
-		account.Auth.RefreshToken = l.tryDecrypt(account.Auth.RefreshToken)
 		config.Accounts[name] = account
 	}
 
@@ -127,40 +127,24 @@ func (l *Loader) lock() (*fileLock, error) {
 	return acquireFileLock(l.path+".lock", 5*time.Second)
 }
 
-// write encrypts and atomically writes config; the caller holds the lock.
+// write stores the credentials and atomically writes config; the caller holds
+// the lock. Keychain entries of accounts no longer in the file are deleted.
 func (l *Loader) write(config *Config) error {
 	dir := filepath.Dir(l.path)
+	previousIDs := l.storedKeychainIDs()
 
-	// Create a copy to avoid modifying the original
 	configCopy := *config
 	configCopy.Accounts = make(map[string]Account)
-
-	// Encrypt sensitive credentials in accounts (API key + OAuth tokens).
+	keptIDs := map[string]bool{}
 	for name := range config.Accounts {
 		account := config.Accounts[name]
-		accountCopy := account
-		if account.Auth.APIKey != "" {
-			encrypted, encErr := l.crypto.Encrypt(account.Auth.APIKey)
-			if encErr != nil {
-				return fmt.Errorf("failed to encrypt API key for account %s: %w", name, encErr)
-			}
-			accountCopy.Auth.APIKey = encrypted
+		auth, err := l.storeAuth(name, &account)
+		if err != nil {
+			return err
 		}
-		if account.Auth.AccessToken != "" {
-			encrypted, encErr := l.crypto.Encrypt(account.Auth.AccessToken)
-			if encErr != nil {
-				return fmt.Errorf("failed to encrypt access token for account %s: %w", name, encErr)
-			}
-			accountCopy.Auth.AccessToken = encrypted
-		}
-		if account.Auth.RefreshToken != "" {
-			encrypted, encErr := l.crypto.Encrypt(account.Auth.RefreshToken)
-			if encErr != nil {
-				return fmt.Errorf("failed to encrypt refresh token for account %s: %w", name, encErr)
-			}
-			accountCopy.Auth.RefreshToken = encrypted
-		}
-		configCopy.Accounts[name] = accountCopy
+		account.Auth = auth
+		configCopy.Accounts[name] = account
+		keptIDs[auth.KeychainID] = true
 	}
 
 	// Marshal to YAML
@@ -186,7 +170,101 @@ func (l *Loader) write(config *Config) error {
 		return fmt.Errorf("failed to save config: %w", err)
 	}
 
+	for _, id := range previousIDs {
+		if !keptIDs[id] {
+			keychain.deleteAuth(id)
+		}
+	}
+
 	return nil
+}
+
+// readAuth returns the account's credentials from the keychain or, for an
+// account stored in the file, decrypted from it. OAuth tokens that cannot be
+// decrypted are kept as written, for files from before tokens were encrypted.
+func (l *Loader) readAuth(account *Account) (AuthData, error) {
+	auth := account.Auth
+	if auth.KeychainID != "" {
+		var err error
+		if auth, err = keychain.readAuth(&auth); err != nil {
+			return AuthData{}, err
+		}
+	} else if auth.APIKey != "" {
+		decrypted, err := l.crypto.Decrypt(auth.APIKey)
+		if err != nil {
+			return AuthData{}, err
+		}
+		auth.APIKey = decrypted
+	}
+	if auth.KeychainID == "" {
+		auth.AccessToken = l.tryDecrypt(auth.AccessToken)
+		auth.RefreshToken = l.tryDecrypt(auth.RefreshToken)
+	}
+
+	withAuth := *account
+	withAuth.Auth = auth
+	if withAuth.GetToken() == "" {
+		return AuthData{}, errors.New("no saved credentials")
+	}
+	return auth, nil
+}
+
+// storeAuth returns the auth to write for an account: the credentials move to
+// the keychain when one is available and are encrypted into the file
+// otherwise. An account whose credentials could not be read keeps its stored
+// auth until it logs in again.
+func (l *Loader) storeAuth(name string, account *Account) (AuthData, error) {
+	if account.CredentialsUnreadable() {
+		return *account.unreadableAuth, nil
+	}
+
+	auth := account.Auth
+	if auth.KeychainID == "" {
+		auth.KeychainID = uuid.NewString()
+	}
+	if keychain.saveAuth(auth.KeychainID, &auth) == nil {
+		return withoutCredentials(&auth), nil
+	}
+
+	auth.KeychainID = ""
+	for _, field := range credentialFields(&auth) {
+		if *field.value == "" {
+			continue
+		}
+		encrypted, err := l.crypto.Encrypt(*field.value)
+		if err != nil {
+			return AuthData{}, fmt.Errorf("failed to encrypt %s for account %s: %w", field.name, name, err)
+		}
+		*field.value = encrypted
+	}
+	return auth, nil
+}
+
+// storedKeychainIDs returns the keychain IDs in the file as it is on disk.
+func (l *Loader) storedKeychainIDs() []string {
+	data, err := os.ReadFile(l.path)
+	if err != nil {
+		return nil
+	}
+	var stored Config
+	if yaml.Unmarshal(data, &stored) != nil {
+		return nil
+	}
+	var ids []string
+	for name := range stored.Accounts {
+		if id := stored.Accounts[name].Auth.KeychainID; id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+var warnedUnreadable sync.Map
+
+func warnUnreadable(name string) {
+	if _, warned := warnedUnreadable.LoadOrStore(name, true); !warned {
+		fmt.Fprintf(ui.Stderr, "%s %s\n", ui.Warning("!"), UnreadableCredentialsError(name))
+	}
 }
 
 // Exists checks if configuration file exists
@@ -252,7 +330,7 @@ func validateAPIKeyAccount(name string, account *Account) error {
 	if account.Organization == nil {
 		return fmt.Errorf("account %s: API key account missing organization info", name)
 	}
-	if account.Auth.APIKey == "" {
+	if account.Auth.APIKey == "" && !account.CredentialsUnreadable() {
 		return fmt.Errorf("account %s: API key account missing API key", name)
 	}
 	return nil

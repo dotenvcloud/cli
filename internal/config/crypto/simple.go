@@ -12,9 +12,8 @@ import (
 	"runtime"
 )
 
-// SimpleCrypto provides basic encryption for API keys
-// Note: This is a simple implementation. For production,
-// consider using system keychains or more secure storage.
+// SimpleCrypto encrypts credentials saved in the config file when no OS
+// keychain is available.
 type SimpleCrypto struct {
 	key []byte
 }

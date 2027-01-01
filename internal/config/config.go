@@ -50,6 +50,10 @@ type AuthData struct {
 	TokenType             string    `yaml:"token_type,omitempty"`
 	ExpiresAt             time.Time `yaml:"expires_at,omitempty"`
 	RefreshTokenExpiresAt time.Time `yaml:"refresh_token_expires_at,omitempty"`
+
+	// KeychainID names the OS keychain entries holding the credentials above
+	// when they are not stored in this file.
+	KeychainID string `yaml:"keychain_id,omitempty"`
 }
 
 // OrganizationInfo represents an organization the user has access to

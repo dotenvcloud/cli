@@ -150,6 +150,9 @@ func getCurrentAccount() (*config.Account, error) {
 	if err != nil {
 		return nil, fmt.Errorf("no accounts configured. Run 'dotenv login' to add an account")
 	}
+	if account.CredentialsUnreadable() {
+		return nil, config.UnreadableCredentialsError(account.Name)
+	}
 
 	// TODO: Apply any environment overrides if needed
 

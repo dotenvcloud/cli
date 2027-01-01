@@ -36,7 +36,11 @@ Organization API Key (for CI/CD):
 - Manual entry of organization-specific API key
 - Access limited to one organization
 - No browser required
-- Perfect for automation and CI/CD`,
+- Perfect for automation and CI/CD
+
+Credentials are saved in the OS keychain (macOS Keychain, Windows Credential
+Manager, Linux Secret Service). Without one, or with DOTENV_NO_KEYCHAIN=true,
+they are saved encrypted in the config file, readable only by you.`,
 
 	Example: `  # OAuth2 login (default)
   dotenv login

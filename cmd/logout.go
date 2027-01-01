@@ -21,7 +21,8 @@ var logoutCmd = &cobra.Command{
 
 For OAuth accounts this revokes the token on the server, so the session is
 invalidated everywhere — not just on this machine. API key accounts are only
-removed locally (the key itself keeps working until you delete it).
+removed locally (the key itself keeps working until you delete it). The saved
+credentials are deleted from the OS keychain and the config file.
 
 With no arguments it logs out the current account. Pass an account name to log
 out a specific one, or --all to log out every account.`,

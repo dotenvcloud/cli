@@ -69,6 +69,10 @@ func printStatusAccount(account *config.Account) {
 func printStatusAuth(account *config.Account) {
 	fmt.Println()
 	ui.PrintInfof("Authentication")
+	if account.CredentialsUnreadable() {
+		ui.PrintWarningf("  %v", config.UnreadableCredentialsError(account.Name))
+		return
+	}
 	if !account.IsOAuth() {
 		fmt.Printf("  API Key: %s...%s\n",
 			account.Auth.APIKey[:12],
