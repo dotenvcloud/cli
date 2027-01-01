@@ -17,6 +17,7 @@ import (
 	dotenv "github.com/dotenvcloud/sdk-go"
 
 	"github.com/dotenvcloud/cli/internal/config"
+	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -334,7 +335,8 @@ func TestStoreSecretLevelSendsOnlyTheV2KeyProof(t *testing.T) {
 	proof, err := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
 	require.NoError(t, err)
 
-	require.NoError(t, storeSecretLevel(context.Background(), client, "test-project", "", "", file, c, proof, true))
+	require.NoError(t, secrets.StoreLevel(context.Background(), client, secrets.Path{Project: testProjectSlug}, file,
+		secrets.StoreOptions{Encrypter: c, KeyProof: proof, Force: true}))
 
 	require.Equal(t, proof, body["key_proof_v2"])
 	require.NotContains(t, body, "key_proof")

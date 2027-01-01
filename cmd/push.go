@@ -2,16 +2,13 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
-	"github.com/dotenvcloud/cli/internal/formats"
 	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
@@ -111,13 +108,16 @@ func runPush(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	opts := secrets.StoreOptions{KeyProof: keyProof, Force: pushForce, NoBackup: pushNoBackup}
+	if c != nil {
+		opts.Encrypter = c
+	}
 
 	if singleFile != "" {
-		return pushSingleFile(cmd.Context(), client, project, targetSlug, environmentSlug,
-			singleFile, c, keyProof, pushForce)
+		path := secrets.Path{Project: project.Slug, Target: targetSlug, Environment: environmentSlug}
+		return secrets.StoreLevel(cmd.Context(), client, path, singleFile, opts)
 	}
-	return pushMultipleFiles(cmd.Context(), client, project, pushProject, pushTarget,
-		pushEnvironment, c, keyProof, pushForce)
+	return pushMultipleFiles(cmd.Context(), client, project, pushProject, pushTarget, pushEnvironment, opts)
 }
 
 func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, singleFile string, err error) {
@@ -209,12 +209,6 @@ func slugForLabel(selected string, labels []string, slugAt func(int) string) (st
 	return "", fmt.Errorf("internal: selected label %q not found in options", selected)
 }
 
-func pushSingleFile(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	targetSlug, environmentSlug, filename string, c *projectCipher, keyProof string, force bool,
-) error {
-	return storeSecretLevel(ctx, client, project.Slug, targetSlug, environmentSlug, filename, c, keyProof, force)
-}
-
 type secretSet struct {
 	level  string
 	file   string
@@ -224,7 +218,7 @@ type secretSet struct {
 }
 
 func pushMultipleFiles(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	projectFile, targetFile, envFile string, c *projectCipher, keyProof string, force bool,
+	projectFile, targetFile, envFile string, opts secrets.StoreOptions,
 ) error {
 	sets, err := buildSecretSets(ctx, client, project, projectFile, targetFile, envFile)
 	if err != nil {
@@ -233,7 +227,8 @@ func pushMultipleFiles(ctx context.Context, client *dotenv.Client, project *dote
 
 	for i := range sets {
 		set := &sets[i]
-		if err := storeSecretLevel(ctx, client, set.slug, set.target, set.env, set.file, c, keyProof, force); err != nil {
+		path := secrets.Path{Project: set.slug, Target: set.target, Environment: set.env}
+		if err := secrets.StoreLevel(ctx, client, path, set.file, opts); err != nil {
 			return err
 		}
 	}
@@ -323,127 +318,4 @@ func promptForEnvironment(ctx context.Context, client *dotenv.Client, projectSlu
 		return "", err
 	}
 	return slugForLabel(selected, names, func(i int) string { return envs[i].Slug })
-}
-
-// storeSecretLevel pushes one file as the encrypted .env blob for a single
-// level (project, target or environment — the deepest non-empty slug). The
-// whole file content is encrypted as one blob, mirroring how the web stores
-// secrets and how pull reads them back.
-func storeSecretLevel(ctx context.Context, client *dotenv.Client,
-	projectSlug, targetSlug, environmentSlug, filename string, c *projectCipher, keyProof string, force bool,
-) error {
-	level := secrets.Path{Target: targetSlug, Environment: environmentSlug}.Level()
-	ui.PrintInfof("Reading %s-level secrets from %s...", level, filename)
-
-	content, count, err := readFileBlob(filename)
-	if err != nil {
-		return err
-	}
-	ui.PrintInfof("Found %d secrets", count)
-
-	if !force {
-		exists, existErr := levelHasSecrets(ctx, client, projectSlug, targetSlug, environmentSlug)
-		if existErr == nil && exists {
-			ui.PrintWarningf("%s level already has secrets", level)
-			overwrite, confirmErr := ui.Confirm("Overwrite existing secrets?", false)
-			if confirmErr != nil {
-				return confirmErr
-			}
-			if !overwrite {
-				ui.PrintInfof("Push canceled")
-				return nil
-			}
-		}
-	}
-
-	blob := content
-	if c != nil {
-		blob, err = c.Encrypt(content)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt secrets: %w", err)
-		}
-	}
-
-	ui.PrintInfof("Pushing secrets...")
-	resp, err := client.Secrets.StoreSecretsWithOptions(ctx, projectSlug, targetSlug, environmentSlug, blob, keyProof, pushNoBackup)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	if err != nil {
-		if errors.Is(err, dotenv.ErrKeyProofMismatch) {
-			return fmt.Errorf(
-				"the encryption key does not match project '%s' — refusing to push "+
-					"secrets encrypted with a different key (a mistyped or wrong key "+
-					"would orphan this level). Use the project's established key",
-				projectSlug,
-			)
-		}
-		if errors.Is(err, dotenv.ErrKeyProofRequired) {
-			return fmt.Errorf("project '%s' has no client-key verification configured; re-establish its encryption key before pushing", projectSlug)
-		}
-		return fmt.Errorf("failed to push secrets: %w", err)
-	}
-
-	ui.PrintSuccessf("Successfully pushed %d secrets to %s level", count, level)
-	return nil
-}
-
-// levelHasSecrets reports whether the deepest provided level already has a
-// secrets blob stored.
-func levelHasSecrets(ctx context.Context, client *dotenv.Client, projectSlug, targetSlug, environmentSlug string) (bool, error) {
-	resp, hResp, err := client.Secrets.GetProjectSecrets(ctx, projectSlug, targetSlug, environmentSlug)
-	if hResp != nil {
-		defer hResp.Body.Close()
-	}
-	if err != nil || resp == nil {
-		return false, err
-	}
-	lvl, ok := resp.Data.Attributes.Levels[secrets.Path{Target: targetSlug, Environment: environmentSlug}.Level()]
-	return ok && lvl.Content != "", nil
-}
-
-// readFileBlob reads the raw file content (the blob to store) and best-effort
-// counts the keys for the progress message.
-func readFileBlob(filename string) (content string, keyCount int, err error) {
-	data, readErr := os.ReadFile(filename)
-	if readErr != nil {
-		return "", 0, fmt.Errorf("failed to read file %s: %w", filename, readErr)
-	}
-	if parsed, parseErr := parseSecretsFile(filename); parseErr == nil {
-		keyCount = len(parsed)
-	}
-	return string(data), keyCount, nil
-}
-
-func parseSecretsFile(filename string) (map[string]string, error) {
-	// Check if file exists
-	if _, err := os.Stat(filename); err != nil {
-		return nil, fmt.Errorf("file not found: %s", filename)
-	}
-
-	// Detect format
-	detector := formats.NewDetector()
-	format, err := detector.DetectFormatFromFile(filename)
-	if err != nil {
-		// Try content detection
-		content, readErr := os.ReadFile(filename)
-		if readErr != nil {
-			return nil, readErr
-		}
-
-		format, err = detector.DetectFormat(content)
-		if err != nil {
-			// Default to env format
-			format = formatENV
-		}
-	}
-
-	// Get appropriate parser
-	handler, err := formats.DefaultRegistry.Get(format)
-	if err != nil {
-		return nil, err
-	}
-
-	// Parse file
-	return handler.ParseFile(filename)
 }
