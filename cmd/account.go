@@ -384,7 +384,7 @@ func runAccountRemove(cmd *cobra.Command, args []string) error {
 
 func runAccountRefresh(cmd *cobra.Command, _ []string) error {
 	// Display account/org info
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(""); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
 

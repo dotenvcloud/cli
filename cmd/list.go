@@ -81,7 +81,7 @@ Resources:
 	}
 
 	c.Flags().StringVar(&opts.organization, "organization", opts.organization,
-		"specify organization (overrides current account's organization)")
+		"organization ID (ULID) to list from (overrides current account's organization)")
 	c.Flags().StringVarP(&opts.format, "format", "f", opts.format,
 		"output format (table, json, yaml)")
 	c.Flags().BoolVar(&opts.json, "json", opts.json,
@@ -108,7 +108,7 @@ func runList(cmd *cobra.Command, opts *listOptions, args []string) error {
 	// Show the active identity for resources that use the API (not for
 	// "accounts", which is local config).
 	if resource != resourceAccounts {
-		printActiveIdentity()
+		printActiveIdentityIn(opts.organization)
 	}
 
 	return dispatchListResource(cmd, opts, resource, args)
@@ -308,12 +308,12 @@ func listOrganizations(cmd *cobra.Command, opts *listOptions) error {
 }
 
 func listProjects(cmd *cobra.Command, opts *listOptions) error {
-	client, err := getAPIClient()
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
 
-	// Note: organization context is already set in the client via getAPIClient()
+	// Note: organization context is already set in the client via getAPIClientFor()
 
 	ui.PrintInfof("Fetching projects...")
 
@@ -401,7 +401,7 @@ func renderProjectsTable(projects []*dotenv.Project) error {
 }
 
 func listTargets(cmd *cobra.Command, opts *listOptions, projectSlug string) error {
-	client, err := getAPIClient()
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
@@ -497,7 +497,7 @@ func renderTargetsTable(targets []*dotenv.Target) error {
 }
 
 func listEnvironments(cmd *cobra.Command, opts *listOptions, projectSlug, targetSlug string) error {
-	client, err := getAPIClient()
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
@@ -604,19 +604,14 @@ type resourceInfo struct {
 }
 
 func listAll(cmd *cobra.Command, opts *listOptions) error {
-	client, err := getAPIClient()
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
 
-	account, err := getCurrentAccount()
+	orgIdentifier, err := listOrganizationIdentifier(opts.organization)
 	if err != nil {
 		return err
-	}
-
-	orgIdentifier, err := account.GetOrganizationIdentifier()
-	if err != nil {
-		return fmt.Errorf("failed to get organization: %w", err)
 	}
 
 	ui.PrintInfof("Fetching all resources from %s...", orgIdentifier)
@@ -652,6 +647,23 @@ func listAll(cmd *cobra.Command, opts *listOptions) error {
 	default:
 		return renderAllTable(resources)
 	}
+}
+
+// listOrganizationIdentifier is the --organization value, or the current
+// account's organization.
+func listOrganizationIdentifier(organization string) (string, error) {
+	if organization != "" {
+		return organization, nil
+	}
+	account, err := getCurrentAccount()
+	if err != nil {
+		return "", err
+	}
+	orgIdentifier, err := account.GetOrganizationIdentifier()
+	if err != nil {
+		return "", fmt.Errorf("failed to get organization: %w", err)
+	}
+	return orgIdentifier, nil
 }
 
 func printAllPaths(root *hierarchy.Node) {

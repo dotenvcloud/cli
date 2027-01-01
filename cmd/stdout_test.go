@@ -20,7 +20,7 @@ func TestStdoutCarriesOnlyCommandOutput(t *testing.T) {
 
 	for name, args := range map[string][]string{
 		"tree json":     {"tree", flagFormat, storedJSON},
-		"list all json": {"list", "all", flagFormat, storedJSON},
+		"list all json": {cmdList, argAll, flagFormat, storedJSON},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stdout, stderr, err := runCapturing(t, args...)

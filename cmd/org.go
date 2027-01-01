@@ -98,7 +98,7 @@ the local cache.`,
 
 func runOrgList(cmd *cobra.Command, format string, _ []string) error {
 	// Display account/org info
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(""); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
 
@@ -128,7 +128,7 @@ func runOrgList(cmd *cobra.Command, format string, _ []string) error {
 
 func runOrgUse(_ *cobra.Command, args []string) error {
 	// Display account/org info
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(""); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
 
@@ -215,7 +215,7 @@ func runOrgUse(_ *cobra.Command, args []string) error {
 }
 
 func runOrgRefresh(cmd *cobra.Command, _ []string) error {
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(""); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
 
@@ -313,7 +313,7 @@ func printRefreshSummary(account *config.Account, orgInfos []config.OrgInfo) {
 
 func runOrgShow(_ *cobra.Command, _ []string) error {
 	// Display account/org info
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(""); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
 

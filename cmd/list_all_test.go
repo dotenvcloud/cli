@@ -31,8 +31,8 @@ func hierarchyServer(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		var doc map[string]any
 		switch strings.TrimPrefix(r.URL.Path, "/api/v1/test-org/") {
-		case "projects":
-			doc = list("projects",
+		case argProjects:
+			doc = list(argProjects,
 				map[string]any{fieldSlug: slugP1, fieldName: "Project One", fieldTargetCount: 1, "secret_count": 3},
 				map[string]any{fieldSlug: slugP2, fieldName: "Project Two", fieldTargetCount: 1},
 				map[string]any{fieldSlug: slugP3, fieldName: "Project Three", fieldTargetCount: 1},
@@ -89,6 +89,9 @@ func runCapturing(t *testing.T, args ...string) (stdout, stderr string, err erro
 }
 
 const (
+	cmdList          = "list"
+	argAll           = "all"
+	argProjects      = "projects"
 	slugP1           = "p1"
 	slugP2           = "p2"
 	slugP4           = "p4"
@@ -109,7 +112,7 @@ func TestListAllGolden(t *testing.T) {
 		"! Failed to fetch environments for p3/t3: " + envsFailure + "\n"
 
 	t.Run("paths", func(t *testing.T) {
-		stdout, stderr, err := runCapturing(t, "list", "all", "--paths")
+		stdout, stderr, err := runCapturing(t, cmdList, argAll, "--paths")
 		require.NoError(t, err)
 		require.Equal(t, "p1\np1/t1\np1/t1/e1\np2\np3\np3/t3\np4\n", stdout)
 		require.Equal(t, "ℹ [Account: test | Organization: test-org]\nℹ Fetching all resources from test-org...\n"+
@@ -118,7 +121,7 @@ func TestListAllGolden(t *testing.T) {
 	})
 
 	t.Run("yaml", func(t *testing.T) {
-		stdout, stderr, err := runCapturing(t, "list", "all", "--format", "yaml")
+		stdout, stderr, err := runCapturing(t, cmdList, argAll, "--format", "yaml")
 		require.NoError(t, err)
 		require.Equal(t, "- type: Project\n  path: p1\n  name: Project One\n  secrets: 3\n\n"+
 			"- type: Target\n  path: p1/t1\n  name: Target One\n  description: first\n\n"+
@@ -131,7 +134,7 @@ func TestListAllGolden(t *testing.T) {
 	})
 
 	t.Run("json", func(t *testing.T) {
-		stdout, stderr, err := runCapturing(t, "list", "all", "--format", "json")
+		stdout, stderr, err := runCapturing(t, cmdList, argAll, "--format", "json")
 		require.NoError(t, err)
 		require.Equal(t, status, stderr)
 		var rows []map[string]any
@@ -144,7 +147,7 @@ func TestListAllGolden(t *testing.T) {
 	})
 
 	t.Run("table", func(t *testing.T) {
-		stdout, stderr, err := runCapturing(t, "list", "all")
+		stdout, stderr, err := runCapturing(t, cmdList, argAll)
 		require.NoError(t, err)
 		require.Equal(t, status, stderr)
 		for _, row := range []string{pathE1, nameE1, "3 secrets", descT1, nameP4} {
@@ -168,8 +171,8 @@ func TestExploreWarnsAboutChildrenThatFailedToLoad(t *testing.T) {
 }
 
 func TestEveryRootMapsAPIErrors(t *testing.T) {
-	_, _, first := runCapturing(t, "list", "targets", slugP2)
-	_, _, second := runCapturing(t, "list", "targets", slugP2)
+	_, _, first := runCapturing(t, cmdList, "targets", slugP2)
+	_, _, second := runCapturing(t, cmdList, "targets", slugP2)
 	for _, err := range []error{first, second} {
 		require.Error(t, err)
 		require.NotContains(t, err.Error(), "failed to list targets")
