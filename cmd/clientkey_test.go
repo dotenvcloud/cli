@@ -342,3 +342,34 @@ func TestStoreSecretLevelSendsOnlyTheV2KeyProof(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "A=1\n", plaintext)
 }
+
+func TestKeyResolverAsksForEachKeyOnce(t *testing.T) {
+	t.Setenv(config.EnvClientKey, "")
+	_ = captureUI(t)
+	prompts := 0
+	keys := &keyResolver{
+		client:  newEncKeyServer(t, true, ""),
+		project: "test-project",
+		prompt: func() (string, error) {
+			prompts++
+			return testClientKey, nil
+		},
+	}
+
+	first, err := keys.currentCipher(context.Background())
+	require.NoError(t, err)
+	second, err := keys.currentCipher(context.Background())
+	require.NoError(t, err)
+	require.Same(t, first, second)
+	require.Equal(t, 1, prompts)
+
+	hist := &dotenv.EncryptionKeyVersion{Version: "1", KeyCheckSalt: encKeyTestSalt, KeyCheckIterations: encKeyTestIters}
+	sample, err := dotenv.EncryptWithKey("A=1", testClientKey, encKeyTestSalt, encKeyTestIters)
+	require.NoError(t, err)
+	for range 2 {
+		value, oerr := keys.oldKey("1", hist, sample)
+		require.NoError(t, oerr)
+		require.Equal(t, testClientKey, value)
+	}
+	require.Equal(t, 2, prompts)
+}

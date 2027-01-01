@@ -34,6 +34,8 @@ const (
 	fieldContent           = "content"
 	fieldVersion           = "version"
 	fieldKey               = "key"
+	managedClient          = "client"
+	fieldManaged           = "managed"
 )
 
 func TestPullCommand(t *testing.T) {
@@ -180,18 +182,22 @@ func clientManagedProjectServer(t *testing.T, content string) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == testEncKeyPath {
-			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]any{
-				"managed":              "client",
-				fieldVersion:           1,
-				"key_check_salt":       testKeyCheckSalt,
-				"key_check_iterations": testKeyCheckIterations,
-			}))
+			_ = json.NewEncoder(w).Encode(clientManagedKeyDocument())
 			return
 		}
 		_ = json.NewEncoder(w).Encode(secretsDocument(true, content))
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+func clientManagedKeyDocument() map[string]any {
+	return encryptionKeyDocument(map[string]any{
+		fieldManaged:           managedClient,
+		fieldVersion:           1,
+		"key_check_salt":       testKeyCheckSalt,
+		"key_check_iterations": testKeyCheckIterations,
+	})
 }
 
 func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {

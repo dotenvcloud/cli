@@ -150,6 +150,50 @@ func resolveEncryptionKey(
 	}, nil
 }
 
+// keyResolver resolves a project's current key and each old key version at
+// most once per run, so one command never asks for the same key twice.
+type keyResolver struct {
+	client        *dotenv.Client
+	project       string
+	clientKeyFlag string
+	oldKeys       []string
+	prompt        func() (string, error)
+
+	current *projectCipher
+	old     map[string]string
+}
+
+func (r *keyResolver) currentCipher(ctx context.Context) (*projectCipher, error) {
+	if r.current != nil {
+		return r.current, nil
+	}
+	rk, err := resolveEncryptionKey(ctx, r.client, r.project, r.clientKeyFlag, r.prompt)
+	if err != nil {
+		return nil, err
+	}
+	c, err := rk.cipher()
+	if err != nil {
+		return nil, err
+	}
+	r.current = c
+	return c, nil
+}
+
+func (r *keyResolver) oldKey(keyVersion string, hist *dotenv.EncryptionKeyVersion, sample string) (string, error) {
+	if value, ok := r.old[keyVersion]; ok {
+		return value, nil
+	}
+	value, err := resolveOldClientKey(keyVersion, hist, sample, r.oldKeys, r.prompt)
+	if err != nil {
+		return "", err
+	}
+	if r.old == nil {
+		r.old = map[string]string{}
+	}
+	r.old[keyVersion] = value
+	return value, nil
+}
+
 // resolveClientKeyValue resolves a client-managed key from (in order) the
 // --client-key key file, the DOTENV_CLIENT_KEY env var, or
 // the interactive prompt. promptIntro, when non-empty, is printed just before

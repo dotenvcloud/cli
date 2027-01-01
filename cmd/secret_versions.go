@@ -194,12 +194,8 @@ func runSecretVersions(cmd *cobra.Command, args []string) error {
 
 // fetchAndDecryptVersion fetches a version and decrypts it locally, resolving
 // the current key (active versions) or a rotated old key (proof-verified).
-func fetchAndDecryptVersion(
-	ctx context.Context,
-	client *dotenv.Client,
-	projectSlug, versionID, clientKeyFlag string,
-	oldKeys []string,
-) (string, error) {
+func fetchAndDecryptVersion(ctx context.Context, keys *keyResolver, versionID string) (string, error) {
+	client := keys.client
 	version, resp, err := client.SecretVersions.Get(ctx, versionID)
 	if resp != nil {
 		defer resp.Body.Close()
@@ -212,7 +208,7 @@ func fetchAndDecryptVersion(
 	}
 
 	// Active key descriptor: tells us whether the version is under the current key.
-	activeDesc, descResp, err := client.Encryption.GetEncryptionKey(ctx, projectSlug)
+	activeDesc, descResp, err := client.Encryption.GetEncryptionKey(ctx, keys.project)
 	if descResp != nil {
 		defer descResp.Body.Close()
 	}
@@ -225,11 +221,7 @@ func fetchAndDecryptVersion(
 		version.Key.Version == fmt.Sprintf("%d", activeDesc.Version)
 
 	if underActiveKey {
-		rk, rkErr := resolveEncryptionKey(ctx, client, projectSlug, clientKeyFlag, promptForClientKey)
-		if rkErr != nil {
-			return "", rkErr
-		}
-		c, cErr := rk.cipher()
+		c, cErr := keys.currentCipher(ctx)
 		if cErr != nil {
 			return "", cErr
 		}
@@ -245,7 +237,7 @@ func fetchAndDecryptVersion(
 		)
 	}
 
-	oldKey, err := resolveOldClientKey(version.Key.Version, version.Key, version.Content, oldKeys, promptForClientKey)
+	oldKey, err := keys.oldKey(version.Key.Version, version.Key, version.Content)
 	if err != nil {
 		return "", err
 	}
@@ -258,12 +250,8 @@ func fetchAndDecryptVersion(
 // fetchAndDecryptVersion, used as the default "to" side of a diff. Versions hold
 // PRIOR states, so the live secret (not the newest snapshot) is "current".
 // Returns an empty string when the level has no live content.
-func fetchAndDecryptCurrentLevel(
-	ctx context.Context,
-	client *dotenv.Client,
-	project, target, environment, clientKeyFlag string,
-) (string, error) {
-	resp, hResp, err := client.Secrets.GetProjectSecrets(ctx, project, target, environment)
+func fetchAndDecryptCurrentLevel(ctx context.Context, keys *keyResolver, target, environment string) (string, error) {
+	resp, hResp, err := keys.client.Secrets.GetProjectSecrets(ctx, keys.project, target, environment)
 	if hResp != nil {
 		defer hResp.Body.Close()
 	}
@@ -292,15 +280,21 @@ func fetchAndDecryptCurrentLevel(
 		return level.Content, nil
 	}
 
-	rk, err := resolveEncryptionKey(ctx, client, project, clientKeyFlag, promptForClientKey)
-	if err != nil {
-		return "", err
-	}
-	c, err := rk.cipher()
+	c, err := keys.currentCipher(ctx)
 	if err != nil {
 		return "", err
 	}
 	return c.decrypt(level.Content)
+}
+
+func newVersionKeyResolver(client *dotenv.Client, project string) *keyResolver {
+	return &keyResolver{
+		client:        client,
+		project:       project,
+		clientKeyFlag: versionClientKey,
+		oldKeys:       versionOldKeys,
+		prompt:        promptForClientKey,
+	}
 }
 
 func runSecretShow(cmd *cobra.Command, args []string) error {
@@ -316,7 +310,7 @@ func runSecretShow(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	plaintext, err := fetchAndDecryptVersion(cmd.Context(), client, project, showVersionID, versionClientKey, versionOldKeys)
+	plaintext, err := fetchAndDecryptVersion(cmd.Context(), newVersionKeyResolver(client, project), showVersionID)
 	if err != nil {
 		return err
 	}
@@ -347,8 +341,9 @@ func runSecretDiff(cmd *cobra.Command, args []string) error {
 	}
 
 	fromVersion := args[1]
+	keys := newVersionKeyResolver(client, project)
 
-	fromPlain, err := fetchAndDecryptVersion(cmd.Context(), client, project, fromVersion, versionClientKey, versionOldKeys)
+	fromPlain, err := fetchAndDecryptVersion(cmd.Context(), keys, fromVersion)
 	if err != nil {
 		return fmt.Errorf("version %s: %w", fromVersion, err)
 	}
@@ -358,14 +353,14 @@ func runSecretDiff(cmd *cobra.Command, args []string) error {
 	if len(args) == 3 {
 		// Diff one version against another (older -> newer reads left to right).
 		toLabel = args[2]
-		toPlain, err = fetchAndDecryptVersion(cmd.Context(), client, project, args[2], versionClientKey, versionOldKeys)
+		toPlain, err = fetchAndDecryptVersion(cmd.Context(), keys, args[2])
 		if err != nil {
 			return fmt.Errorf("version %s: %w", args[2], err)
 		}
 	} else {
 		// Default: diff against the LIVE current secret. Versions hold prior
 		// states, so the newest snapshot is NOT the current content.
-		toPlain, err = fetchAndDecryptCurrentLevel(cmd.Context(), client, project, target, environment, versionClientKey)
+		toPlain, err = fetchAndDecryptCurrentLevel(cmd.Context(), keys, target, environment)
 		if err != nil {
 			return err
 		}
