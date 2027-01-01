@@ -64,7 +64,7 @@ func runInit(cmd *cobra.Command, opts *initOptions, _ []string) error {
 
 	cfg := config.DefaultConfig()
 	ui.PrintInfof("Welcome to DotEnv CLI setup!")
-	fmt.Println()
+	fmt.Fprintln(ui.Stderr)
 
 	apiURL, err := promptAPIURL()
 	if err != nil {
@@ -173,8 +173,8 @@ func runInitBrowserAuth(cmd *cobra.Command, loader *config.Loader, cfg *config.C
 func printDeferredLoginNextSteps(configPath string) {
 	ui.PrintSuccessf("Configuration saved to %s", configPath)
 	ui.PrintInfof("Next steps:")
-	fmt.Println("1. Run 'dotenv login' to authenticate")
-	fmt.Println("2. Run 'dotenv pull <project>' to fetch your secrets")
+	fmt.Fprintln(ui.Stderr, "1. Run 'dotenv login' to authenticate")
+	fmt.Fprintln(ui.Stderr, "2. Run 'dotenv pull <project>' to fetch your secrets")
 }
 
 func runInitAPIKeyAuth(cmd *cobra.Command, configPath, apiURL string) error {

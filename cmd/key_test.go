@@ -36,10 +36,10 @@ func TestKeyReencryptHistoryReadsTheKeyOnce(t *testing.T) {
 
 	rootCmd := cmd.NewRootCommand()
 	rootCmd.SetArgs([]string{"key", "re-encrypt-history", testProjectSlug, flagConfig, tc.ConfigPath})
-	var stdout bytes.Buffer
-	rootCmd.SetOut(&stdout)
+	var stderr bytes.Buffer
+	rootCmd.SetErr(&stderr)
 
 	require.NoError(t, rootCmd.Execute())
-	require.Contains(t, stdout.String(), "History re-encryption complete (0 version(s) updated)")
+	require.Contains(t, stderr.String(), "History re-encryption complete (0 version(s) updated)")
 	require.Equal(t, int32(1), keyReads.Load())
 }

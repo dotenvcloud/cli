@@ -201,9 +201,8 @@ func resolveInterpolation(values map[string]string, quiet bool) map[string]strin
 func writePullOutput(cmd *cobra.Command, opts *pullOptions, output string) error {
 	if opts.output == "" {
 		if !opts.quiet {
-			out := cmd.OutOrStdout()
-			fmt.Fprintln(out)
-			fmt.Fprint(out, output)
+			fmt.Fprintln(cmd.ErrOrStderr())
+			fmt.Fprint(cmd.OutOrStdout(), output)
 		}
 		return nil
 	}

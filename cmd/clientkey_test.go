@@ -70,14 +70,14 @@ func newEncKeyServer(t *testing.T, clientManaged bool, key string) *dotenv.Clien
 	)
 }
 
-// captureUI redirects ui.Stdout to a buffer for the test so warning/info output
+// captureUI redirects ui.Stderr to a buffer for the test so warning/info output
 // can be asserted.
 func captureUI(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	buf := &bytes.Buffer{}
-	old := ui.Stdout
-	ui.Stdout = buf
-	t.Cleanup(func() { ui.Stdout = old })
+	old := ui.Stderr
+	ui.Stderr = buf
+	t.Cleanup(func() { ui.Stderr = old })
 	return buf
 }
 

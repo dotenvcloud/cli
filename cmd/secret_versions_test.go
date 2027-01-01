@@ -53,10 +53,10 @@ func TestParseSecretPath(t *testing.T) {
 // added key must render as `+`, not `-`.
 func TestPrintSecretDiff(t *testing.T) {
 	capture := func(showValues bool, from, to map[string]string) string {
-		orig := ui.Stdout
+		origOut, origErr := ui.Stdout, ui.Stderr
 		var buf bytes.Buffer
-		ui.Stdout = &buf
-		defer func() { ui.Stdout = orig }()
+		ui.Stdout, ui.Stderr = &buf, &buf
+		defer func() { ui.Stdout, ui.Stderr = origOut, origErr }()
 		printSecretDiff("v1", "current", from, to, showValues)
 		return buf.String()
 	}

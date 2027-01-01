@@ -63,11 +63,12 @@ func TestSecretDiffResolvesTheCurrentKeyOnce(t *testing.T) {
 
 			rootCmd := cmd.NewRootCommand()
 			rootCmd.SetArgs(append([]string{"secret", "diff", testProjectSlug}, append(args, "--show-values", flagConfig, tc.ConfigPath)...))
-			var stdout bytes.Buffer
+			var stdout, stderr bytes.Buffer
 			rootCmd.SetOut(&stdout)
+			rootCmd.SetErr(&stderr)
 
 			require.NoError(t, rootCmd.Execute())
-			require.Equal(t, 1, strings.Count(stdout.String(), "client key read from "+config.EnvClientKey), stdout.String())
+			require.Equal(t, 1, strings.Count(stderr.String(), "client key read from "+config.EnvClientKey), stderr.String())
 			require.Contains(t, stdout.String(), "~ A: 1 -> ")
 			require.Equal(t, int32(1), keyReads.Load())
 		})

@@ -439,7 +439,7 @@ func printSecretDiff(fromLabel, toLabel string, from, to map[string]string, show
 	}
 	sort.Strings(sorted)
 
-	ui.PrintInfof("Diff from version %s to %s:", fromLabel, toLabel)
+	ui.OutInfof("Diff from version %s to %s:", fromLabel, toLabel)
 	changes := 0
 	for _, k := range sorted {
 		vFrom, inFrom := from[k]

@@ -143,7 +143,7 @@ func runUpdate(cmd *cobra.Command, opts *updateOptions, _ []string) error {
 	if opts.check {
 		fmt.Println("\nRelease notes:")
 		fmt.Println(release.Body)
-		fmt.Println("\nRun 'dotenv update' to install")
+		fmt.Fprintln(ui.Stderr, "\nRun 'dotenv update' to install")
 		return nil
 	}
 
@@ -226,7 +226,7 @@ func installUpdate(ctx context.Context, release *ReleaseInfo) error {
 	ui.PrintSuccessf("Successfully updated to version %s!", release.TagName)
 	cmd := exec.CommandContext(ctx, exePath, "version")
 	output, _ := cmd.Output()
-	fmt.Print(string(output))
+	fmt.Fprint(ui.Stderr, string(output))
 	return nil
 }
 

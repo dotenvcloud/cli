@@ -336,7 +336,7 @@ func runOrgShow(_ *cobra.Command, _ []string) error {
 		return fmt.Errorf("no organization selected: %w", err)
 	}
 
-	ui.PrintInfof("Current organization details:")
+	ui.OutInfof("Current organization details:")
 	fmt.Printf("  Name: %s\n", currentOrg.Name)
 	fmt.Printf("  ULID: %s\n", currentOrg.ULID)
 

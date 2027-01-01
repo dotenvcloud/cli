@@ -40,6 +40,12 @@ func levelsDocument(format string, levels map[string]string) map[string]any {
 
 func runPullAgainst(t *testing.T, doc map[string]any, args ...string) (string, error) {
 	t.Helper()
+	stdout, _, err := runPullCapturing(t, doc, args...)
+	return stdout, err
+}
+
+func runPullCapturing(t *testing.T, doc map[string]any, args ...string) (stdout, stderr string, err error) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(doc)
@@ -50,10 +56,11 @@ func runPullAgainst(t *testing.T, doc map[string]any, args ...string) (string, e
 
 	rootCmd := cmd.NewRootCommand()
 	rootCmd.SetArgs(append(append([]string{pullCommand}, args...), flagConfig, tc.ConfigPath))
-	var stdout bytes.Buffer
-	rootCmd.SetOut(&stdout)
-	err := rootCmd.Execute()
-	return stdout.String(), err
+	var out, errOut bytes.Buffer
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&errOut)
+	err = rootCmd.Execute()
+	return out.String(), errOut.String(), err
 }
 
 func pullToFile(t *testing.T, doc map[string]any, args ...string) string {
@@ -85,10 +92,10 @@ func TestPullGoldenEnv(t *testing.T) {
 	doc := levelsDocument(storedEnv, map[string]string{levelProject: "Q=say \"hi\" $HOME\n"})
 	require.Equal(t, "Q=\"say \\\"hi\\\" $HOME\"\n", pullToFile(t, doc, testProjectSlug))
 
-	stdout, err := runPullAgainst(t, doc, testProjectSlug)
+	stdout, stderr, err := runPullCapturing(t, doc, testProjectSlug)
 	require.NoError(t, err)
-	require.Equal(t, "ℹ [Account: test | Organization: test-org]\nℹ Pulling secrets from test-project...\n\n"+
-		"Q=\"say \\\"hi\\\" $HOME\"\n", stdout)
+	require.Equal(t, "Q=\"say \\\"hi\\\" $HOME\"\n", stdout)
+	require.Equal(t, "ℹ [Account: test | Organization: test-org]\nℹ Pulling secrets from test-project...\n\n", stderr)
 }
 
 func TestPullGoldenMergeAndLevelOnly(t *testing.T) {
@@ -111,10 +118,11 @@ func TestPullGoldenJSONLevel(t *testing.T) {
 
 func TestPullSkipsALevelThatIsNotValidJSON(t *testing.T) {
 	doc := levelsDocument(storedJSON, map[string]string{levelProject: `{"broken": json}`})
-	stdout, err := runPullAgainst(t, doc, testProjectSlug)
+	stdout, stderr, err := runPullCapturing(t, doc, testProjectSlug)
 	require.NoError(t, err)
-	require.Contains(t, stdout, "! Failed to process project level: invalid JSON format in secrets: ")
-	require.Contains(t, stdout, "! No secrets found")
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "! Failed to process project level: invalid JSON format in secrets: ")
+	require.Contains(t, stderr, "! No secrets found")
 }
 
 func TestPullReadsJSONScalarsExactlyAsWritten(t *testing.T) {
@@ -128,8 +136,9 @@ func TestPullReadsJSONScalarsExactlyAsWritten(t *testing.T) {
 
 func TestPullSkipsAJSONLevelWithTrailingData(t *testing.T) {
 	doc := levelsDocument(storedJSON, map[string]string{levelProject: `{"A":"x"} trailing`})
-	stdout, err := runPullAgainst(t, doc, testProjectSlug)
+	stdout, stderr, err := runPullCapturing(t, doc, testProjectSlug)
 	require.NoError(t, err)
-	require.Contains(t, stdout, "! Failed to process project level: invalid JSON format in secrets: ")
-	require.Contains(t, stdout, "! No secrets found")
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "! Failed to process project level: invalid JSON format in secrets: ")
+	require.Contains(t, stderr, "! No secrets found")
 }

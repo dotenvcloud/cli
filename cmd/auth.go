@@ -75,7 +75,7 @@ func runAuthInfo(cmd *cobra.Command, verbose bool, _ []string) error {
 }
 
 func printAPIKeyAuthInfo(apiKey string) {
-	ui.PrintInfof("Authentication: API Key")
+	ui.OutInfof("Authentication: API Key")
 	fmt.Printf("Token Prefix: %s...\n", apiKey[:min(12, len(apiKey))])
 	if org := viper.GetString("organization"); org != "" {
 		fmt.Printf("Organization: %s\n", org)
@@ -86,7 +86,7 @@ func printAPIKeyAuthInfo(apiKey string) {
 
 func printUserInfo(user *dotenv.User) {
 	fmt.Println()
-	ui.PrintSuccessf("Authenticated User")
+	ui.OutSuccessf("Authenticated User")
 	fmt.Println(strings.Repeat("─", 40))
 	fmt.Printf("Name:     %s\n", user.Name)
 	fmt.Printf("Email:    %s\n", user.Email)
@@ -103,7 +103,7 @@ func printOrganizations(organizations []*dotenv.UserOrganization, verbose bool) 
 	}
 
 	fmt.Println()
-	ui.PrintSuccessf("Organizations")
+	ui.OutSuccessf("Organizations")
 	fmt.Println(strings.Repeat("─", 40))
 
 	if verbose {
@@ -126,7 +126,7 @@ func printOrganizations(organizations []*dotenv.UserOrganization, verbose bool) 
 	if account, acctErr := getCurrentAccount(); acctErr == nil && account.IsOAuth() {
 		if currentOrg, orgErr := account.GetCurrentOrganization(); orgErr == nil {
 			fmt.Println()
-			ui.PrintInfof("Current organization: %s", currentOrg.Name)
+			ui.OutInfof("Current organization: %s", currentOrg.Name)
 		}
 	}
 }
@@ -137,10 +137,10 @@ func printAuthType() {
 	if err != nil || !account.IsOAuth() {
 		return
 	}
-	ui.PrintInfof("Authentication type: OAuth")
+	ui.OutInfof("Authentication type: OAuth")
 	if !account.IsTokenExpired() {
-		ui.PrintInfof("Token expires: %s", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
+		ui.OutInfof("Token expires: %s", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
 	} else {
-		ui.PrintWarningf("Token expired! Run 'dotenv refresh' to renew.")
+		ui.OutWarningf("Token expired! Run 'dotenv refresh' to renew.")
 	}
 }
