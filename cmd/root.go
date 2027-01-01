@@ -45,7 +45,7 @@ func NewRootCommand() *cobra.Command {
 		Long: `DotEnv CLI provides secure management of environment variables
 across projects, targets, and environments with client-side encryption support.
 
-For more information, visit: https://dotenv.cloud/docs/cli`,
+For more information, visit: https://dotenv.cloud/documentation/cli/overview`,
 
 		// Runtime errors are rendered once by main.go via ShowErrorWithHelp;
 		// don't let cobra also dump the usage block or a duplicate "Error:" line.

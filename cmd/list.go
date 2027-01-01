@@ -57,7 +57,7 @@ Resources:
   dotenv list accounts
 
   # List projects in a specific organization
-  dotenv list projects --organization=acme-corp
+  dotenv list projects --organization=01jh2k3m4n5p6q7r8s9t0v1w2x
   
   # List all resources in a flat table
   dotenv list all
