@@ -28,6 +28,8 @@ type Node struct {
 	Path     string
 	Children []*Node
 	Metadata any // Can hold *dotenv.Project, *dotenv.Target, or *dotenv.Environment
+	// ChildrenErr is the API error that stopped this node's children loading.
+	ChildrenErr error
 }
 
 // Builder builds resource hierarchies from the DotEnv API
@@ -62,18 +64,22 @@ func (b *Builder) Build(ctx context.Context, orgSlug string) (*Node, error) {
 		return nil, fmt.Errorf("organization identifier cannot be empty")
 	}
 
+	projects, err := b.fetchProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list projects: %w", err)
+	}
+	return b.BuildProjects(ctx, orgSlug, projects), nil
+}
+
+// BuildProjects constructs the organization hierarchy from its projects. A
+// project or target whose children fail to load keeps ChildrenErr.
+func (b *Builder) BuildProjects(ctx context.Context, orgSlug string, projects []*dotenv.Project) *Node {
 	root := &Node{
 		Type:     NodeTypeOrganization,
 		Name:     orgSlug,
 		Slug:     orgSlug,
 		Path:     "/",
 		Children: []*Node{},
-	}
-
-	// Fetch all projects
-	projects, err := b.fetchProjects(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list projects: %w", err)
 	}
 
 	// Build project nodes
@@ -89,22 +95,22 @@ func (b *Builder) Build(ctx context.Context, orgSlug string) (*Node, error) {
 
 		// Only fetch targets if there are any
 		if project.TargetCount > 0 {
-			if err := b.loadTargetsForProject(ctx, projectNode, project.Slug); err != nil {
-				// Log warning but continue with other projects
-				continue
-			}
+			_ = b.loadTargetsForProject(ctx, projectNode, project.Slug)
 		}
 
 		root.Children = append(root.Children, projectNode)
 	}
 
-	return root, nil
+	return root
 }
 
 // BuildProject builds hierarchy for a specific project
 func (b *Builder) BuildProject(ctx context.Context, projectSlug string) (*Node, error) {
 	// First, get the project details
-	project, _, err := b.client.Projects.Get(ctx, projectSlug)
+	project, resp, err := b.client.Projects.Get(ctx, projectSlug)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project: %w", err)
 	}
@@ -131,7 +137,10 @@ func (b *Builder) BuildProject(ctx context.Context, projectSlug string) (*Node, 
 // BuildTarget builds hierarchy for a specific target
 func (b *Builder) BuildTarget(ctx context.Context, projectSlug, targetSlug string) (*Node, error) {
 	// Get target details
-	target, _, err := b.client.Targets.Get(ctx, projectSlug, targetSlug)
+	target, resp, err := b.client.Targets.Get(ctx, projectSlug, targetSlug)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to get target: %w", err)
 	}
@@ -198,7 +207,10 @@ func (b *Builder) fetchProjects(ctx context.Context) ([]*dotenv.Project, error) 
 	b.cache.mu.RUnlock()
 
 	// Fetch from API
-	projects, _, err := b.client.Projects.List(ctx, nil)
+	projects, resp, err := b.client.Projects.List(ctx, nil)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -240,8 +252,12 @@ func (b *Builder) loadTargetsForProject(ctx context.Context, projectNode *Node, 
 	b.cache.mu.RUnlock()
 
 	// Fetch from API
-	targets, _, err := b.client.Targets.List(ctx, projectSlug, nil)
+	targets, resp, err := b.client.Targets.List(ctx, projectSlug, nil)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if err != nil {
+		projectNode.ChildrenErr = err
 		return fmt.Errorf("failed to list targets: %w", err)
 	}
 
@@ -295,8 +311,12 @@ func (b *Builder) loadEnvironmentsForTarget(ctx context.Context, targetNode *Nod
 	b.cache.mu.RUnlock()
 
 	// Fetch from API
-	envs, _, err := b.client.Environments.List(ctx, projectSlug, targetSlug, nil)
+	envs, resp, err := b.client.Environments.List(ctx, projectSlug, targetSlug, nil)
+	if resp != nil {
+		defer resp.Body.Close()
+	}
 	if err != nil {
+		targetNode.ChildrenErr = err
 		return fmt.Errorf("failed to list environments: %w", err)
 	}
 

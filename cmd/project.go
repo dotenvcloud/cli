@@ -10,83 +10,89 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var projectCmd = &cobra.Command{
-	Use:   resourceProject,
-	Short: "Manage projects",
-	Long:  `Create, update and delete projects. Use 'dotenv list projects' to view them.`,
-	Example: `  dotenv project create my-app --description "Main application"
-  dotenv project update my-app --name "My App"
-  dotenv project delete my-app`,
+type projectCreateOptions struct {
+	description string
+	format      string
+	storage     string
+	clientKey   string
 }
 
-var (
-	projectCreateCmd *cobra.Command
-	projectUpdateCmd *cobra.Command
-	projectDeleteCmd *cobra.Command
-)
+type projectUpdateOptions struct {
+	name        string
+	description string
+	slug        string
+}
 
-var (
-	projectDescription string
-	projectName        string
-	projectNewSlug     string
-	projectFormat      string
-	projectForce       bool
-	projectStorage     string
-	projectClientKey   string
-)
+func newProjectCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   resourceProject,
+		Short: "Manage projects",
+		Long:  `Create, update and delete projects. Use 'dotenv list projects' to view them.`,
+		Example: `  dotenv project create my-app --description "Main application"
+  dotenv project update my-app --name "My App"
+  dotenv project delete my-app`,
+	}
 
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	projectCreateCmd = &cobra.Command{
+	create := &projectCreateOptions{}
+	createCmd := &cobra.Command{
 		Use:   subcommandCreate,
 		Short: "Create a project",
 		Args:  cobra.ExactArgs(1),
-		RunE:  runProjectCreate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProjectCreate(cmd, create, args)
+		},
 	}
-	projectCreateCmd.Flags().StringVar(&projectDescription, "description", "", "project description")
-	projectCreateCmd.Flags().StringVar(&projectFormat, "format", "", "secret format (env, json, yaml, text)")
-	projectCreateCmd.Flags().StringVar(&projectStorage, "storage", "", "encryption storage mode: client (default) or server")
-	projectCreateCmd.Flags().StringVar(&projectClientKey, "client-key", "",
+	createCmd.Flags().StringVar(&create.description, "description", create.description, "project description")
+	createCmd.Flags().StringVar(&create.format, "format", create.format, "secret format (env, json, yaml, text)")
+	createCmd.Flags().StringVar(&create.storage, "storage", create.storage, "encryption storage mode: client (default) or server")
+	createCmd.Flags().StringVar(&create.clientKey, "client-key", create.clientKey,
 		"client encryption key file (client-managed); prompted if omitted")
 
-	projectUpdateCmd = &cobra.Command{
+	update := &projectUpdateOptions{}
+	updateCmd := &cobra.Command{
 		Use:   "update [project]",
 		Short: "Update a project",
 		Args:  cobra.ExactArgs(1),
-		RunE:  runProjectUpdate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProjectUpdate(cmd, update, args)
+		},
 	}
-	projectUpdateCmd.Flags().StringVar(&projectName, "name", "", "new project name")
-	projectUpdateCmd.Flags().StringVar(&projectDescription, "description", "", "new description")
-	projectUpdateCmd.Flags().StringVar(&projectNewSlug, "slug", "", "new slug")
+	updateCmd.Flags().StringVar(&update.name, "name", update.name, "new project name")
+	updateCmd.Flags().StringVar(&update.description, "description", update.description, "new description")
+	updateCmd.Flags().StringVar(&update.slug, "slug", update.slug, "new slug")
 
-	projectDeleteCmd = &cobra.Command{
+	force := false
+	deleteCmd := &cobra.Command{
 		Use:   "delete [project]",
 		Short: "Delete a project and all of its targets, environments and secrets",
 		Args:  cobra.ExactArgs(1),
-		RunE:  runProjectDelete,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runProjectDelete(cmd, force, args)
+		},
 	}
-	projectDeleteCmd.Flags().BoolVarP(&projectForce, "force", "f", false, "skip the confirmation prompt")
+	deleteCmd.Flags().BoolVarP(&force, "force", "f", force, "skip the confirmation prompt")
 
-	projectCmd.AddCommand(projectCreateCmd, projectUpdateCmd, projectDeleteCmd)
+	c.AddCommand(createCmd, updateCmd, deleteCmd)
+	return c
 }
 
-func runProjectCreate(cmd *cobra.Command, args []string) error {
+func runProjectCreate(cmd *cobra.Command, opts *projectCreateOptions, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
 		return err
 	}
 
-	opts, err := buildProjectCreateOptions()
+	createOpts, err := buildProjectCreateOptions(opts)
 	if err != nil {
 		return err
 	}
 
 	project, resp, err := client.Projects.Create(cmd.Context(), &dotenv.Project{
 		Name:         args[0],
-		Description:  projectDescription,
-		SecretFormat: projectFormat,
-	}, opts)
+		Description:  opts.description,
+		SecretFormat: opts.format,
+	}, createOpts)
 	if resp != nil {
 		defer resp.Body.Close()
 	}
@@ -95,7 +101,7 @@ func runProjectCreate(cmd *cobra.Command, args []string) error {
 	}
 
 	ui.PrintSuccessf("Created project %s (%s)", project.Name, project.Slug)
-	if opts.StorageMode == managedClient {
+	if createOpts.StorageMode == managedClient {
 		ui.PrintInfof(
 			"Client-managed encryption established. Keep your key safe — it is " +
 				"required to push and pull and is never stored on the server.",
@@ -108,8 +114,8 @@ func runProjectCreate(cmd *cobra.Command, args []string) error {
 // The default is client-managed (the server holds no key): the CLI resolves a
 // key (flag/env/prompt), derives a PBKDF2 proof, and registers only the proof —
 // never the key. --storage server defers to a server-generated key (no proof).
-func buildProjectCreateOptions() (*dotenv.ProjectCreateOptions, error) {
-	storage := projectStorage
+func buildProjectCreateOptions(create *projectCreateOptions) (*dotenv.ProjectCreateOptions, error) {
+	storage := create.storage
 	if storage == "" {
 		storage = managedClient
 	}
@@ -123,7 +129,7 @@ func buildProjectCreateOptions() (*dotenv.ProjectCreateOptions, error) {
 	}
 
 	key, err := resolveClientKeyValue(
-		projectClientKey, promptForClientKey,
+		create.clientKey, promptForClientKey,
 		"This project will use client-managed encryption. Choose an encryption key to use for it.",
 	)
 	if err != nil {
@@ -140,7 +146,7 @@ func buildProjectCreateOptions() (*dotenv.ProjectCreateOptions, error) {
 	return opts, nil
 }
 
-func runProjectUpdate(cmd *cobra.Command, args []string) error {
+func runProjectUpdate(cmd *cobra.Command, opts *projectUpdateOptions, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
@@ -148,9 +154,9 @@ func runProjectUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	project, resp, err := client.Projects.Update(cmd.Context(), args[0], &dotenv.Project{
-		Name:        projectName,
-		Description: projectDescription,
-		Slug:        projectNewSlug,
+		Name:        opts.name,
+		Description: opts.description,
+		Slug:        opts.slug,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -163,14 +169,14 @@ func runProjectUpdate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runProjectDelete(cmd *cobra.Command, args []string) error {
+func runProjectDelete(cmd *cobra.Command, force bool, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
 		return err
 	}
 
-	if !projectForce {
+	if !force {
 		confirmed, confirmErr := ui.Confirm(
 			fmt.Sprintf("Delete project %q and ALL its targets, environments and secrets? This cannot be undone.", args[0]),
 			false,

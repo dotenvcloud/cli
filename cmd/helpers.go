@@ -12,6 +12,7 @@ import (
 	"github.com/dotenvcloud/cli/internal/auth"
 	"github.com/dotenvcloud/cli/internal/client"
 	"github.com/dotenvcloud/cli/internal/config"
+	"github.com/dotenvcloud/cli/internal/hierarchy"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -30,6 +31,20 @@ func getAPIClient() (*dotenv.Client, error) {
 // org selection.
 func getAPIClientWithoutOrgContext() (*dotenv.Client, error) {
 	return apiClientFactory(false)
+}
+
+// getAPIClientFor returns a client scoped to organization (a ULID), or to the
+// current one when organization is empty.
+func getAPIClientFor(organization string) (*dotenv.Client, error) {
+	if organization == "" {
+		return getAPIClient()
+	}
+	c, err := getAPIClientWithoutOrgContext()
+	if err != nil {
+		return nil, err
+	}
+	c.SetOrganization(organization)
+	return c, nil
 }
 
 func buildAPIClient(withOrg bool) (*dotenv.Client, error) {
@@ -160,19 +175,22 @@ func getCurrentAccount() (*config.Account, error) {
 }
 
 // displayAccountInfo displays the current account and organization info
-func displayAccountInfo() error {
+func displayAccountInfo(organization string) error {
 	account, err := getCurrentAccount()
 	if err != nil {
 		return err
 	}
 
 	orgName := ""
-	if account.IsOAuth() {
+	switch {
+	case organization != "":
+		orgName = accountOrganizationName(account, organization)
+	case account.IsOAuth():
 		org, err := account.GetCurrentOrganization()
 		if err == nil {
 			orgName = org.Name
 		}
-	} else if account.Organization != nil {
+	case account.Organization != nil:
 		orgName = account.Organization.Name
 	}
 
@@ -185,13 +203,37 @@ func displayAccountInfo() error {
 	return nil
 }
 
+// accountOrganizationName names the account's organization with that ULID, or
+// returns the ULID when the account does not list it.
+func accountOrganizationName(account *config.Account, ulid string) string {
+	for _, org := range account.Organizations {
+		if org.ULID == ulid {
+			return org.Name
+		}
+	}
+	if account.Organization != nil && account.Organization.ULID == ulid {
+		return account.Organization.Name
+	}
+	return ulid
+}
+
 // printActiveIdentity shows which credentials a command is using so it is always
 // clear who you are and which organization you are acting on. Environment /
 // --api-key credentials are announced explicitly (CI/CD); otherwise the current
 // stored account is shown. This is the single place commands report identity.
 func printActiveIdentity() {
+	printActiveIdentityIn("")
+}
+
+// printActiveIdentityIn is printActiveIdentity for a command whose
+// --organization flag names the organization it acts on.
+func printActiveIdentityIn(organization string) {
 	if config.UsingEnvCredential(viper.GetString("api_key")) {
-		if org := os.Getenv(config.EnvOrganization); org != "" {
+		org := organization
+		if org == "" {
+			org = os.Getenv(config.EnvOrganization)
+		}
+		if org != "" {
 			ui.PrintInfof("[Using environment credentials | Organization: %s]", org)
 		} else {
 			ui.PrintInfof("[Using environment credentials]")
@@ -199,7 +241,26 @@ func printActiveIdentity() {
 		return
 	}
 
-	if err := displayAccountInfo(); err != nil {
+	if err := displayAccountInfo(organization); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
+}
+
+// warnUnloadedChildren warns when n's targets or environments failed to load.
+func warnUnloadedChildren(n *hierarchy.Node) {
+	if n.ChildrenErr == nil {
+		return
+	}
+	children := resourceTargets
+	if n.Type == hierarchy.NodeTypeTarget {
+		children = resourceEnvironments
+	}
+	ui.PrintWarningf("Failed to fetch %s for %s: %v", children, n.Path, n.ChildrenErr)
+}
+
+func warnAllUnloadedChildren(root *hierarchy.Node) {
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		warnUnloadedChildren(n)
+		return nil
+	})
 }

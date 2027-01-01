@@ -10,15 +10,17 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var statusCmd = &cobra.Command{
-	Use:   "status",
-	Short: "Show current account and organization status",
-	Long: `Display the current authentication status, including:
+func newStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show current account and organization status",
+		Long: `Display the current authentication status, including:
 - Current account name and type
 - Current organization
 - Token expiry (for OAuth)
 - Last used timestamp`,
-	RunE: runStatus,
+		RunE: runStatus,
+	}
 }
 
 func runStatus(_ *cobra.Command, _ []string) error {
@@ -41,7 +43,7 @@ func runStatus(_ *cobra.Command, _ []string) error {
 	account, err := am.GetCurrent()
 	if err != nil {
 		ui.PrintWarningf("No current account selected.")
-		ui.PrintInfof("Available accounts:")
+		ui.OutInfof("Available accounts:")
 		for _, name := range accounts {
 			fmt.Printf("  - %s\n", name)
 		}
@@ -58,7 +60,7 @@ func runStatus(_ *cobra.Command, _ []string) error {
 }
 
 func printStatusAccount(account *config.Account) {
-	ui.PrintInfof("Current Account")
+	ui.OutInfof("Current Account")
 	fmt.Printf("  Name: %s\n", account.Name)
 	fmt.Printf("  Type: %s\n", account.AuthType)
 	fmt.Printf("  API URL: %s\n", account.APIURL)
@@ -68,9 +70,9 @@ func printStatusAccount(account *config.Account) {
 
 func printStatusAuth(account *config.Account) {
 	fmt.Println()
-	ui.PrintInfof("Authentication")
+	ui.OutInfof("Authentication")
 	if account.CredentialsUnreadable() {
-		ui.PrintWarningf("  %v", config.UnreadableCredentialsError(account.Name))
+		ui.OutWarningf("  %v", config.UnreadableCredentialsError(account.Name))
 		return
 	}
 	if !account.IsOAuth() {
@@ -82,7 +84,7 @@ func printStatusAuth(account *config.Account) {
 
 	fmt.Printf("  Token Type: %s\n", account.Auth.TokenType)
 	if account.IsTokenExpired() {
-		ui.PrintWarningf("  Token Status: EXPIRED")
+		ui.OutWarningf("  Token Status: EXPIRED")
 		fmt.Printf("  Expired At: %s\n", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
 		ui.PrintInfof("  Run 'dotenv account refresh' to refresh the token")
 	} else {
@@ -90,14 +92,14 @@ func printStatusAuth(account *config.Account) {
 		fmt.Printf("  Expires At: %s\n", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
 		timeUntilExpiry := time.Until(account.Auth.ExpiresAt)
 		if timeUntilExpiry < 24*time.Hour {
-			ui.PrintWarningf("  Expires In: %s", timeUntilExpiry.Round(time.Minute))
+			ui.OutWarningf("  Expires In: %s", timeUntilExpiry.Round(time.Minute))
 		} else {
 			fmt.Printf("  Expires In: %s\n", timeUntilExpiry.Round(time.Hour))
 		}
 	}
 
 	if account.IsRefreshTokenExpired() {
-		ui.PrintWarningf("  Refresh Token: EXPIRED")
+		ui.OutWarningf("  Refresh Token: EXPIRED")
 	} else {
 		fmt.Printf("  Refresh Token: Valid (expires %s)\n",
 			account.Auth.RefreshTokenExpiresAt.Format("2006-01-02"))
@@ -106,7 +108,7 @@ func printStatusAuth(account *config.Account) {
 
 func printStatusOrganization(account *config.Account) {
 	fmt.Println()
-	ui.PrintInfof("Organization")
+	ui.OutInfof("Organization")
 
 	if account.IsOAuth() {
 		printOAuthOrgs(account)
@@ -114,7 +116,7 @@ func printStatusOrganization(account *config.Account) {
 	}
 
 	if account.Organization == nil {
-		ui.PrintWarningf("  No organization information")
+		ui.OutWarningf("  No organization information")
 		ui.PrintInfof("  Run 'dotenv org refresh' to fetch organization details")
 		return
 	}
@@ -128,12 +130,12 @@ func printStatusOrganization(account *config.Account) {
 
 func printOAuthOrgs(account *config.Account) {
 	if len(account.Organizations) == 0 {
-		ui.PrintWarningf("  No organizations available")
+		ui.OutWarningf("  No organizations available")
 		ui.PrintInfof("  Run 'dotenv org refresh' to fetch organizations")
 		return
 	}
 	if org, err := account.GetCurrentOrganization(); err != nil {
-		ui.PrintWarningf("  No organization selected")
+		ui.OutWarningf("  No organization selected")
 		ui.PrintInfof("  Run 'dotenv org list' to see available organizations")
 		ui.PrintInfof("  Run 'dotenv org use <ulid>' to select one")
 	} else {
@@ -144,7 +146,7 @@ func printOAuthOrgs(account *config.Account) {
 	if account.OrganizationsFetchedAt != nil {
 		age := time.Since(*account.OrganizationsFetchedAt)
 		if age > 24*time.Hour {
-			ui.PrintWarningf("  Last Fetched: %s ago (consider refreshing)", age.Round(time.Hour))
+			ui.OutWarningf("  Last Fetched: %s ago (consider refreshing)", age.Round(time.Hour))
 		} else {
 			fmt.Printf("  Last Fetched: %s ago\n", age.Round(time.Minute))
 		}
@@ -156,7 +158,7 @@ func printStatusOtherAccounts(accounts []string, currentName string) {
 		return
 	}
 	fmt.Println()
-	ui.PrintInfof("Other Accounts")
+	ui.OutInfof("Other Accounts")
 	for _, name := range accounts {
 		if name != currentName {
 			fmt.Printf("  - %s\n", name)

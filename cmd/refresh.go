@@ -4,10 +4,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var refreshCmd = &cobra.Command{
-	Use:   subcommandRefresh,
-	Short: refreshShort,
-	Long: `Refresh OAuth tokens for the current account. This is an alias for 'dotenv account refresh'.
+func newRefreshCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   subcommandRefresh,
+		Short: refreshShort,
+		Long: `Refresh OAuth tokens for the current account. This is an alias for 'dotenv account refresh'.
 
 This is useful when:
 - Your OAuth token has expired
@@ -15,10 +16,11 @@ This is useful when:
 
 For API key accounts, re-authentication is required as API keys cannot be refreshed.`,
 
-	Example: `  # Refresh OAuth token for current account
+		Example: `  # Refresh OAuth token for current account
   dotenv refresh`,
 
-	RunE: runRefresh,
+		RunE: runRefresh,
+	}
 }
 
 func runRefresh(cmd *cobra.Command, args []string) error {

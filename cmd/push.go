@@ -2,33 +2,37 @@ package cmd
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
 
-	"github.com/dotenvcloud/cli/internal/formats"
+	"github.com/dotenvcloud/cli/internal/secrets"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	pushProject     string
-	pushTarget      string
-	pushEnvironment string
-	pushForce       bool
-	pushClientKey   string
-	pushEncrypt     bool
-	pushNoBackup    bool
-)
+type pushOptions struct {
+	project     string
+	target      string
+	environment string
+	force       bool
+	clientKey   string
+	encrypt     bool
+	noBackup    bool
+}
 
-var pushCmd = &cobra.Command{
-	Use:   "push [project]/[target]/[environment] [file]",
-	Short: "Push secrets to DotEnv",
-	Long: `Push secrets to DotEnv from local files with support for
+func newPushOptions() *pushOptions {
+	return &pushOptions{encrypt: true}
+}
+
+func newPushCmd() *cobra.Command {
+	opts := newPushOptions()
+	c := &cobra.Command{
+		Use:   "push [project]/[target]/[environment] [file]",
+		Short: "Push secrets to DotEnv",
+		Long: `Push secrets to DotEnv from local files with support for
 client-side encryption.
 
 The hierarchy follows the pattern:
@@ -37,7 +41,7 @@ The hierarchy follows the pattern:
 Secrets are stored as one encrypted .env blob per level (the inverse of pull).
 You can push to any level of the hierarchy.`,
 
-	Example: `  # Push .env file to specific environment
+		Example: `  # Push .env file to specific environment
   dotenv push myproject/production/api .env
 
   # Push to project level (applies to all targets/environments)
@@ -52,40 +56,42 @@ You can push to any level of the hierarchy.`,
   # Force overwrite existing secrets
   dotenv push myproject/staging .env --force`,
 
-	Args: cobra.RangeArgs(1, 2),
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		// Try to refresh organizations if needed
-		if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-			// Don't fail the command, just warn
-			ui.PrintWarningf("Could not refresh organizations: %v", err)
-		}
-		return nil
-	},
-	RunE: runPush,
-}
+		Args: cobra.RangeArgs(1, 2),
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Try to refresh organizations if needed
+			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
+				// Don't fail the command, just warn
+				ui.PrintWarningf("Could not refresh organizations: %v", err)
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPush(cmd, opts, args)
+		},
+		ValidArgsFunction: pushArgsCompletion,
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	pushCmd.Flags().StringVar(&pushProject, "project", "",
+	c.Flags().StringVar(&opts.project, "project", opts.project,
 		"file containing project-level secrets")
-	pushCmd.Flags().StringVar(&pushTarget, "target", "",
+	c.Flags().StringVar(&opts.target, "target", opts.target,
 		"file containing target-level secrets")
-	pushCmd.Flags().StringVar(&pushEnvironment, "env", "",
+	c.Flags().StringVar(&opts.environment, "env", opts.environment,
 		"file containing environment-level secrets")
-	pushCmd.Flags().BoolVarP(&pushForce, "force", "f", false,
+	c.Flags().BoolVarP(&opts.force, "force", "f", opts.force,
 		"overwrite existing secrets")
-	pushCmd.Flags().StringVar(&pushClientKey, "client-key", "",
+	c.Flags().StringVar(&opts.clientKey, "client-key", opts.clientKey,
 		"path to a client encryption key file")
-	pushCmd.Flags().BoolVar(&pushEncrypt, "encrypt", true,
+	c.Flags().BoolVar(&opts.encrypt, "encrypt", opts.encrypt,
 		"encrypt secrets before pushing")
-	pushCmd.Flags().BoolVar(&pushNoBackup, "no-backup", false,
+	c.Flags().BoolVar(&opts.noBackup, "no-backup", opts.noBackup,
 		"do not record a backup version for this push")
+	return c
 }
 
-func runPush(cmd *cobra.Command, args []string) error {
+func runPush(cmd *cobra.Command, opts *pushOptions, args []string) error {
 	printActiveIdentity()
 
-	projectSlug, targetSlug, environmentSlug, singleFile, err := parsePushArgs(args)
+	projectSlug, targetSlug, environmentSlug, singleFile, err := parsePushArgs(opts, args)
 	if err != nil {
 		return err
 	}
@@ -106,20 +112,23 @@ func runPush(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to verify project '%s' exists: %w", projectSlug, err)
 	}
 
-	c, keyProof, err := resolvePushEncryptionKey(cmd.Context(), client, projectSlug)
+	c, keyProof, err := resolvePushEncryptionKey(cmd.Context(), client, opts, projectSlug)
 	if err != nil {
 		return err
 	}
+	store := secrets.StoreOptions{KeyProof: keyProof, Force: opts.force, NoBackup: opts.noBackup}
+	if c != nil {
+		store.Encrypter = c
+	}
 
 	if singleFile != "" {
-		return pushSingleFile(cmd.Context(), client, project, targetSlug, environmentSlug,
-			singleFile, c, keyProof, pushForce)
+		path := secrets.Path{Project: project.Slug, Target: targetSlug, Environment: environmentSlug}
+		return secrets.StoreLevel(cmd.Context(), client, path, singleFile, store)
 	}
-	return pushMultipleFiles(cmd.Context(), client, project, pushProject, pushTarget,
-		pushEnvironment, c, keyProof, pushForce)
+	return pushMultipleFiles(cmd.Context(), client, project, opts.project, opts.target, opts.environment, store)
 }
 
-func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, singleFile string, err error) {
+func parsePushArgs(opts *pushOptions, args []string) (projectSlug, targetSlug, environmentSlug, singleFile string, err error) {
 	path := args[0]
 	parts := strings.Split(path, "/")
 
@@ -143,7 +152,7 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 		return
 	}
 	projectSlug = parts[0]
-	if pushProject == "" && pushTarget == "" && pushEnvironment == "" {
+	if opts.project == "" && opts.target == "" && opts.environment == "" {
 		err = fmt.Errorf("no files specified: use --project, --target, or --env flags to specify .env files")
 	}
 	return
@@ -156,10 +165,14 @@ func parsePushArgs(args []string) (projectSlug, targetSlug, environmentSlug, sin
 // proof derivation, and a guard against silently uploading plaintext to a
 // client-managed project.
 func resolvePushEncryptionKey(
-	ctx context.Context, client *dotenv.Client, projectSlug string,
+	ctx context.Context, client *dotenv.Client, opts *pushOptions, projectSlug string,
 ) (c *projectCipher, keyProof string, err error) {
-	if !pushEncrypt {
-		if projectIsClientManaged(ctx, client, projectSlug) {
+	if !opts.encrypt {
+		clientManaged, cmErr := projectIsClientManaged(ctx, client, projectSlug)
+		if cmErr != nil {
+			return nil, "", cmErr
+		}
+		if clientManaged {
 			ui.PrintWarningf("--encrypt=false on a client-managed project would upload PLAINTEXT secrets, defeating client-side encryption.")
 			ok, confirmErr := ui.Confirm("Push plaintext anyway?", false)
 			if confirmErr != nil {
@@ -175,26 +188,14 @@ func resolvePushEncryptionKey(
 		return nil, "", nil
 	}
 
-	rk, rerr := resolveEncryptionKey(ctx, client, projectSlug, pushClientKey, promptForClientKey)
+	rk, rerr := resolveEncryptionKey(ctx, client, projectSlug, opts.clientKey, promptForClientKey)
 	if rerr != nil {
 		return nil, "", rerr
 	}
 
-	// Client-managed: derive the proof the server verifies against its stored
-	// proof. Without proof params the server has no verification configured.
-	if rk.managed == managedClient {
-		if rk.proofSalt == "" {
-			return nil, "", fmt.Errorf(
-				"this project's client-managed key has no verification configured; " +
-					"re-establish its encryption key (web key setup) or recreate it " +
-					"with `dotenv project create --storage client`",
-			)
-		}
-		proof, perr := dotenv.DeriveKeyProof(rk.key, rk.proofSalt, rk.proofIters)
-		if perr != nil {
-			return nil, "", fmt.Errorf("failed to derive key proof: %w", perr)
-		}
-		keyProof = proof
+	keyProof, err = rk.writeProof()
+	if err != nil {
+		return nil, "", err
 	}
 
 	c, err = rk.cipher()
@@ -216,12 +217,6 @@ func slugForLabel(selected string, labels []string, slugAt func(int) string) (st
 	return "", fmt.Errorf("internal: selected label %q not found in options", selected)
 }
 
-func pushSingleFile(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	targetSlug, environmentSlug, filename string, c *projectCipher, keyProof string, force bool,
-) error {
-	return storeSecretLevel(ctx, client, project.Slug, targetSlug, environmentSlug, filename, c, keyProof, force)
-}
-
 type secretSet struct {
 	level  string
 	file   string
@@ -231,7 +226,7 @@ type secretSet struct {
 }
 
 func pushMultipleFiles(ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	projectFile, targetFile, envFile string, c *projectCipher, keyProof string, force bool,
+	projectFile, targetFile, envFile string, opts secrets.StoreOptions,
 ) error {
 	sets, err := buildSecretSets(ctx, client, project, projectFile, targetFile, envFile)
 	if err != nil {
@@ -240,7 +235,8 @@ func pushMultipleFiles(ctx context.Context, client *dotenv.Client, project *dote
 
 	for i := range sets {
 		set := &sets[i]
-		if err := storeSecretLevel(ctx, client, set.slug, set.target, set.env, set.file, c, keyProof, force); err != nil {
+		path := secrets.Path{Project: set.slug, Target: set.target, Environment: set.env}
+		if err := secrets.StoreLevel(ctx, client, path, set.file, opts); err != nil {
 			return err
 		}
 	}
@@ -330,138 +326,4 @@ func promptForEnvironment(ctx context.Context, client *dotenv.Client, projectSlu
 		return "", err
 	}
 	return slugForLabel(selected, names, func(i int) string { return envs[i].Slug })
-}
-
-// storeSecretLevel pushes one file as the encrypted .env blob for a single
-// level (project, target or environment — the deepest non-empty slug). The
-// whole file content is encrypted as one blob, mirroring how the web stores
-// secrets and how pull reads them back.
-func storeSecretLevel(ctx context.Context, client *dotenv.Client,
-	projectSlug, targetSlug, environmentSlug, filename string, c *projectCipher, keyProof string, force bool,
-) error {
-	level := deepestLevel(targetSlug, environmentSlug)
-	ui.PrintInfof("Reading %s-level secrets from %s...", level, filename)
-
-	content, count, err := readFileBlob(filename)
-	if err != nil {
-		return err
-	}
-	ui.PrintInfof("Found %d secrets", count)
-
-	if !force {
-		exists, existErr := levelHasSecrets(ctx, client, projectSlug, targetSlug, environmentSlug)
-		if existErr == nil && exists {
-			ui.PrintWarningf("%s level already has secrets", level)
-			overwrite, confirmErr := ui.Confirm("Overwrite existing secrets?", false)
-			if confirmErr != nil {
-				return confirmErr
-			}
-			if !overwrite {
-				ui.PrintInfof("Push canceled")
-				return nil
-			}
-		}
-	}
-
-	blob := content
-	if c != nil {
-		blob, err = c.encrypt(content)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt secrets: %w", err)
-		}
-	}
-
-	ui.PrintInfof("Pushing secrets...")
-	resp, err := client.Secrets.StoreSecretsWithOptions(ctx, projectSlug, targetSlug, environmentSlug, blob, keyProof, pushNoBackup)
-	if resp != nil {
-		defer resp.Body.Close()
-	}
-	if err != nil {
-		if errors.Is(err, dotenv.ErrKeyProofMismatch) {
-			return fmt.Errorf(
-				"the encryption key does not match project '%s' — refusing to push "+
-					"secrets encrypted with a different key (a mistyped or wrong key "+
-					"would orphan this level). Use the project's established key",
-				projectSlug,
-			)
-		}
-		if errors.Is(err, dotenv.ErrKeyProofRequired) {
-			return fmt.Errorf("project '%s' has no client-key verification configured; re-establish its encryption key before pushing", projectSlug)
-		}
-		return fmt.Errorf("failed to push secrets: %w", err)
-	}
-
-	ui.PrintSuccessf("Successfully pushed %d secrets to %s level", count, level)
-	return nil
-}
-
-// deepestLevel returns the level name implied by the provided slugs.
-func deepestLevel(targetSlug, environmentSlug string) string {
-	if environmentSlug != "" {
-		return resourceEnvironment
-	}
-	if targetSlug != "" {
-		return resourceTarget
-	}
-	return resourceProject
-}
-
-// levelHasSecrets reports whether the deepest provided level already has a
-// secrets blob stored.
-func levelHasSecrets(ctx context.Context, client *dotenv.Client, projectSlug, targetSlug, environmentSlug string) (bool, error) {
-	resp, hResp, err := client.Secrets.GetProjectSecrets(ctx, projectSlug, targetSlug, environmentSlug)
-	if hResp != nil {
-		defer hResp.Body.Close()
-	}
-	if err != nil || resp == nil {
-		return false, err
-	}
-	lvl, ok := resp.Data.Attributes.Levels[deepestLevel(targetSlug, environmentSlug)]
-	return ok && lvl.Content != "", nil
-}
-
-// readFileBlob reads the raw file content (the blob to store) and best-effort
-// counts the keys for the progress message.
-func readFileBlob(filename string) (content string, keyCount int, err error) {
-	data, readErr := os.ReadFile(filename)
-	if readErr != nil {
-		return "", 0, fmt.Errorf("failed to read file %s: %w", filename, readErr)
-	}
-	if parsed, parseErr := parseSecretsFile(filename); parseErr == nil {
-		keyCount = len(parsed)
-	}
-	return string(data), keyCount, nil
-}
-
-func parseSecretsFile(filename string) (map[string]string, error) {
-	// Check if file exists
-	if _, err := os.Stat(filename); err != nil {
-		return nil, fmt.Errorf("file not found: %s", filename)
-	}
-
-	// Detect format
-	detector := formats.NewDetector()
-	format, err := detector.DetectFormatFromFile(filename)
-	if err != nil {
-		// Try content detection
-		content, readErr := os.ReadFile(filename)
-		if readErr != nil {
-			return nil, readErr
-		}
-
-		format, err = detector.DetectFormat(content)
-		if err != nil {
-			// Default to env format
-			format = formatENV
-		}
-	}
-
-	// Get appropriate parser
-	handler, err := formats.DefaultRegistry.Get(format)
-	if err != nil {
-		return nil, err
-	}
-
-	// Parse file
-	return handler.ParseFile(filename)
 }

@@ -17,20 +17,27 @@ import (
 )
 
 var (
-	exploreStartPath string
-	exploreAction    string
+	exploreInput         = ui.Input
+	exploreInputWithHelp = ui.InputWithHelp
 )
 
-var exploreCmd = &cobra.Command{
-	Use:   "explore [starting-path]",
-	Short: "Interactively explore projects, targets, and environments",
-	Long: `Navigate through your DotEnv resources interactively.
+// exploreOptions holds the explore command's flags.
+type exploreOptions struct {
+	action string
+}
+
+func newExploreCmd() *cobra.Command {
+	opts := &exploreOptions{action: "select"}
+	c := &cobra.Command{
+		Use:   "explore [starting-path]",
+		Short: "Interactively explore projects, targets, and environments",
+		Long: `Navigate through your DotEnv resources interactively.
     
 This command provides an interactive interface to browse through your
 projects, targets, and environments, with options to copy paths or
 execute commands on selected resources.`,
 
-	Example: `  # Start exploring from organization root
+		Example: `  # Start exploring from organization root
   dotenv explore
   
   # Start exploring from a specific project
@@ -39,20 +46,20 @@ execute commands on selected resources.`,
   # Start exploring from a specific target
   dotenv explore myproject/production`,
 
-	RunE: runExplore,
-}
-
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	exploreCmd.Flags().StringVar(&exploreAction, "action", "select",
+		RunE:              runExplore,
+		ValidArgsFunction: resourcePathCompletion,
+	}
+	c.Flags().StringVar(&opts.action, "action", opts.action,
 		"default action when selecting a resource (select, copy, pull)")
+	return c
 }
 
 func runExplore(cmd *cobra.Command, args []string) error {
 	printActiveIdentity()
 
+	startPath := ""
 	if len(args) > 0 {
-		exploreStartPath = args[0]
+		startPath = args[0]
 	}
 
 	client, err := getAPIClient()
@@ -63,18 +70,19 @@ func runExplore(cmd *cobra.Command, args []string) error {
 	builder := hierarchy.NewBuilder(client)
 	ctx := cmd.Context()
 
-	startNode, err := buildStartNode(ctx, builder)
+	startNode, err := buildStartNode(ctx, builder, startPath)
 	if err != nil {
 		return err
 	}
+	warnAllUnloadedChildren(startNode)
 
 	explorer := interactive.NewExplorer(startNode, builder, client)
 	return runExplorerLoop(ctx, cmd, explorer, client)
 }
 
-func buildStartNode(ctx context.Context, builder *hierarchy.Builder) (*hierarchy.Node, error) {
-	if exploreStartPath != "" {
-		return buildStartNodeFromPath(ctx, builder, exploreStartPath)
+func buildStartNode(ctx context.Context, builder *hierarchy.Builder, startPath string) (*hierarchy.Node, error) {
+	if startPath != "" {
+		return buildStartNodeFromPath(ctx, builder, startPath)
 	}
 	account, err := getCurrentAccount()
 	if err != nil {
@@ -171,7 +179,7 @@ func handleExploreCopy(ctx context.Context, selectedPath string) {
 }
 
 func handleExplorePull(cmd *cobra.Command, selectedPath string, levelOnly bool) (bool, error) {
-	outputFile, err := ui.InputWithHelp(
+	outputFile, err := exploreInputWithHelp(
 		"Enter output file path (or press Enter for terminal output)",
 		"",
 		"Specify a file path to save secrets (e.g., .env, secrets.env), or press Enter to display in terminal",
@@ -182,8 +190,9 @@ func handleExplorePull(cmd *cobra.Command, selectedPath string, levelOnly bool) 
 		return false, nil
 	}
 
-	pullOutput = outputFile
-	pullLevelOnly = levelOnly
+	opts := newPullOptions()
+	opts.output = outputFile
+	opts.levelOnly = levelOnly
 
 	flagSuffix := ""
 	if levelOnly {
@@ -195,9 +204,7 @@ func handleExplorePull(cmd *cobra.Command, selectedPath string, levelOnly bool) 
 		ui.PrintInfof("Running: dotenv pull %s%s", selectedPath, flagSuffix)
 	}
 
-	err = runPull(cmd, []string{selectedPath})
-	pullOutput = ""
-	pullLevelOnly = false
+	err = runPull(cmd, opts, []string{selectedPath})
 
 	if err != nil {
 		ShowErrorWithHelp(err)
@@ -208,12 +215,12 @@ func handleExplorePull(cmd *cobra.Command, selectedPath string, levelOnly bool) 
 
 func handleExplorePush(cmd *cobra.Command, selectedPath string) (bool, error) {
 	ui.PrintInfof("Running: dotenv push for %s", selectedPath)
-	file, err := ui.Input("Enter file to push", ".env", nil)
+	file, err := exploreInput("Enter file to push", ".env", nil)
 	if err != nil {
 		ui.PrintErrorf("Failed to get file input: %v", err)
 		return false, nil
 	}
-	return true, runPush(cmd, []string{file, selectedPath})
+	return true, runPush(cmd, newPushOptions(), []string{selectedPath, file})
 }
 
 // copyToClipboard copies text to the system clipboard

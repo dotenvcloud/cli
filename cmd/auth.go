@@ -14,42 +14,37 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var authCmd = &cobra.Command{
-	Use:   "auth",
-	Short: "Authentication management",
-	Long:  `Manage authentication and view authentication information.`,
+func newAuthCmd() *cobra.Command {
+	authCmd := &cobra.Command{
+		Use:   "auth",
+		Short: "Authentication management",
+		Long:  `Manage authentication and view authentication information.`,
 
-	Example: `  # Show current user info
+		Example: `  # Show current user info
   dotenv auth info
 
   # Show user info with organization details
   dotenv auth info --verbose`,
-}
+	}
 
-// Subcommands
-var authInfoCmd *cobra.Command
-
-// Flags
-var authInfoVerbose bool
-
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	// Info command
-	authInfoCmd = &cobra.Command{
+	verbose := false
+	authInfoCmd := &cobra.Command{
 		Use:   "info",
 		Short: "Show authenticated user information",
 		Long: `Display information about the currently authenticated user
 including their name, email, and organization memberships.`,
-		RunE: runAuthInfo,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runAuthInfo(cmd, verbose, args)
+		},
 	}
-	authInfoCmd.Flags().BoolVarP(&authInfoVerbose, "verbose", "v", false,
+	authInfoCmd.Flags().BoolVarP(&verbose, "verbose", "v", verbose,
 		"show detailed information including organization permissions")
 
-	// Add subcommands
 	authCmd.AddCommand(authInfoCmd)
+	return authCmd
 }
 
-func runAuthInfo(cmd *cobra.Command, _ []string) error {
+func runAuthInfo(cmd *cobra.Command, verbose bool, _ []string) error {
 	client, err := getAPIClient()
 	if err != nil {
 		return err
@@ -74,13 +69,13 @@ func runAuthInfo(cmd *cobra.Command, _ []string) error {
 	}
 
 	printUserInfo(user)
-	printOrganizations(organizations)
+	printOrganizations(organizations, verbose)
 	printAuthType()
 	return nil
 }
 
 func printAPIKeyAuthInfo(apiKey string) {
-	ui.PrintInfof("Authentication: API Key")
+	ui.OutInfof("Authentication: API Key")
 	fmt.Printf("Token Prefix: %s...\n", apiKey[:min(12, len(apiKey))])
 	if org := viper.GetString("organization"); org != "" {
 		fmt.Printf("Organization: %s\n", org)
@@ -91,7 +86,7 @@ func printAPIKeyAuthInfo(apiKey string) {
 
 func printUserInfo(user *dotenv.User) {
 	fmt.Println()
-	ui.PrintSuccessf("Authenticated User")
+	ui.OutSuccessf("Authenticated User")
 	fmt.Println(strings.Repeat("─", 40))
 	fmt.Printf("Name:     %s\n", user.Name)
 	fmt.Printf("Email:    %s\n", user.Email)
@@ -100,7 +95,7 @@ func printUserInfo(user *dotenv.User) {
 	fmt.Printf("Created:  %s\n", user.CreatedAt.Format("2006-01-02"))
 }
 
-func printOrganizations(organizations []*dotenv.UserOrganization) {
+func printOrganizations(organizations []*dotenv.UserOrganization, verbose bool) {
 	if len(organizations) == 0 {
 		fmt.Println()
 		ui.PrintWarningf("No organization memberships found")
@@ -108,10 +103,10 @@ func printOrganizations(organizations []*dotenv.UserOrganization) {
 	}
 
 	fmt.Println()
-	ui.PrintSuccessf("Organizations")
+	ui.OutSuccessf("Organizations")
 	fmt.Println(strings.Repeat("─", 40))
 
-	if authInfoVerbose {
+	if verbose {
 		w := tabwriter.NewWriter(ui.Stdout, 0, 0, 2, ' ', 0)
 		fmt.Fprintln(w, "NAME\tULID\tROLE\tID\tJOINED")
 		fmt.Fprintln(w, "────\t────\t────\t──\t──────")
@@ -131,7 +126,7 @@ func printOrganizations(organizations []*dotenv.UserOrganization) {
 	if account, acctErr := getCurrentAccount(); acctErr == nil && account.IsOAuth() {
 		if currentOrg, orgErr := account.GetCurrentOrganization(); orgErr == nil {
 			fmt.Println()
-			ui.PrintInfof("Current organization: %s", currentOrg.Name)
+			ui.OutInfof("Current organization: %s", currentOrg.Name)
 		}
 	}
 }
@@ -142,10 +137,10 @@ func printAuthType() {
 	if err != nil || !account.IsOAuth() {
 		return
 	}
-	ui.PrintInfof("Authentication type: OAuth")
+	ui.OutInfof("Authentication type: OAuth")
 	if !account.IsTokenExpired() {
-		ui.PrintInfof("Token expires: %s", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
+		ui.OutInfof("Token expires: %s", account.Auth.ExpiresAt.Format("2006-01-02 15:04:05"))
 	} else {
-		ui.PrintWarningf("Token expired! Run 'dotenv refresh' to renew.")
+		ui.OutWarningf("Token expired! Run 'dotenv refresh' to renew.")
 	}
 }

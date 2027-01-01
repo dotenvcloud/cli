@@ -86,19 +86,13 @@ func (af *AuthFlow) Run(ctx context.Context, am *config.AccountManager) error {
 
 func (af *AuthFlow) presentAuthURL(authURL string) {
 	if af.NoBrowser {
-		fmt.Println("Please open the following URL in your browser:")
-		fmt.Println()
-		fmt.Println(authURL)
-		fmt.Println()
+		fmt.Fprintf(ui.Stderr, "Please open the following URL in your browser:\n\n%s\n\n", authURL)
 		return
 	}
 	ui.PrintInfof("Opening browser for authentication...")
 	if err := browser.OpenURL(authURL); err != nil {
 		ui.PrintWarningf("Failed to open browser: %v", err)
-		fmt.Println("Please open the following URL manually:")
-		fmt.Println()
-		fmt.Println(authURL)
-		fmt.Println()
+		fmt.Fprintf(ui.Stderr, "Please open the following URL manually:\n\n%s\n\n", authURL)
 	}
 }
 

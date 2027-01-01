@@ -15,24 +15,26 @@ import (
 	"github.com/dotenvcloud/cli/internal/hierarchy"
 )
 
-var (
-	treeProject    string
-	treeTarget     string
-	treeFull       bool
-	treeMaxDepth   int
-	treeShowCounts bool
-	treeFormat     string
-)
+type treeOptions struct {
+	project    string
+	target     string
+	full       bool
+	maxDepth   int
+	showCounts bool
+	format     string
+}
 
-var treeCmd = &cobra.Command{
-	Use:   "tree [project]",
-	Short: "Display resource hierarchy as a tree",
-	Long: `Display the project/target/environment hierarchy in a tree format.
+func newTreeCmd() *cobra.Command {
+	opts := &treeOptions{format: "tree"}
+	c := &cobra.Command{
+		Use:   "tree [project]",
+		Short: "Display resource hierarchy as a tree",
+		Long: `Display the project/target/environment hierarchy in a tree format.
     
 This command provides a visual representation of your DotEnv resources,
 making it easy to understand the structure and navigate the hierarchy.`,
 
-	Example: `  # Show tree for all projects in current organization
+		Example: `  # Show tree for all projects in current organization
   dotenv tree
   
   # Show tree for a specific project
@@ -47,26 +49,30 @@ making it easy to understand the structure and navigate the hierarchy.`,
   # Limit tree depth
   dotenv tree --max-depth=2`,
 
-	RunE: runTree,
-}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTree(cmd, opts, args)
+		},
+		ValidArgsFunction: projectCompletion,
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	treeCmd.Flags().StringVarP(&treeProject, "project", "p", "",
+	c.Flags().StringVarP(&opts.project, "project", "p", opts.project,
 		"show tree for specific project")
-	treeCmd.Flags().StringVarP(&treeTarget, "target", "t", "",
+	c.Flags().StringVarP(&opts.target, "target", "t", opts.target,
 		"show tree for specific target (requires --project)")
-	treeCmd.Flags().BoolVar(&treeFull, "full", false,
+	c.Flags().BoolVar(&opts.full, "full", opts.full,
 		"show full tree including environments")
-	treeCmd.Flags().IntVar(&treeMaxDepth, "max-depth", 0,
+	c.Flags().IntVar(&opts.maxDepth, "max-depth", opts.maxDepth,
 		"maximum depth to display (0 = unlimited)")
-	treeCmd.Flags().BoolVar(&treeShowCounts, "show-counts", false,
+	c.Flags().BoolVar(&opts.showCounts, "show-counts", opts.showCounts,
 		"show resource counts at each level")
-	treeCmd.Flags().StringVar(&treeFormat, "format", "tree",
+	c.Flags().StringVar(&opts.format, "format", opts.format,
 		"output format (tree, json, yaml)")
+	registerFlagCompletion(c, "project", projectCompletion)
+	registerFlagCompletion(c, "target", targetCompletion)
+	return c
 }
 
-func runTree(cmd *cobra.Command, args []string) error {
+func runTree(cmd *cobra.Command, opts *treeOptions, args []string) error {
 	// Display account/org info
 	printActiveIdentity()
 
@@ -77,13 +83,13 @@ func runTree(cmd *cobra.Command, args []string) error {
 	}
 
 	// Handle project argument
-	projectSlug := treeProject
+	projectSlug := opts.project
 	if len(args) > 0 {
 		projectSlug = args[0]
 	}
 
 	// Validate target flag requires project
-	if treeTarget != "" && projectSlug == "" {
+	if opts.target != "" && projectSlug == "" {
 		return fmt.Errorf("--target requires --project or a project argument")
 	}
 
@@ -95,8 +101,8 @@ func runTree(cmd *cobra.Command, args []string) error {
 
 	if projectSlug != "" {
 		// Build tree for specific project or target
-		if treeTarget != "" {
-			root, err = builder.BuildTarget(ctx, projectSlug, treeTarget)
+		if opts.target != "" {
+			root, err = builder.BuildTarget(ctx, projectSlug, opts.target)
 		} else {
 			root, err = builder.BuildProject(ctx, projectSlug)
 		}
@@ -119,17 +125,19 @@ func runTree(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to build hierarchy: %w", err)
 	}
 
+	warnAllUnloadedChildren(root)
+
 	// Sort the tree for consistent output
 	root.SortChildren()
 
 	// Render based on format
-	switch treeFormat {
+	switch opts.format {
 	case "json":
 		return renderTreeJSON(root, os.Stdout)
 	case "yaml":
 		return renderTreeYAML(root, os.Stdout)
 	default:
-		return renderTree(root, os.Stdout, 0, treeMaxDepth, treeFull, treeShowCounts)
+		return renderTree(root, os.Stdout, 0, opts.maxDepth, opts.full, opts.showCounts)
 	}
 }
 

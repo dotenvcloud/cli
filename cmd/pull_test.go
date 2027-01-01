@@ -34,6 +34,19 @@ const (
 	fieldContent           = "content"
 	fieldVersion           = "version"
 	fieldKey               = "key"
+	managedClient          = "client"
+	fieldManaged           = "managed"
+	fieldData              = "data"
+	fieldType              = "type"
+	fieldAttributes        = "attributes"
+	fieldSlug              = "slug"
+	fieldName              = "name"
+	fieldStatus            = "status"
+	fieldDescription       = "description"
+	fieldLevels            = "levels"
+	fieldSource            = "source"
+	levelProject           = "project"
+	storedJSON             = "json"
 )
 
 func TestPullCommand(t *testing.T) {
@@ -180,18 +193,22 @@ func clientManagedProjectServer(t *testing.T, content string) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == testEncKeyPath {
-			_ = json.NewEncoder(w).Encode(encryptionKeyDocument(map[string]any{
-				"managed":              "client",
-				fieldVersion:           1,
-				"key_check_salt":       testKeyCheckSalt,
-				"key_check_iterations": testKeyCheckIterations,
-			}))
+			_ = json.NewEncoder(w).Encode(clientManagedKeyDocument())
 			return
 		}
 		_ = json.NewEncoder(w).Encode(secretsDocument(true, content))
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+func clientManagedKeyDocument() map[string]any {
+	return encryptionKeyDocument(map[string]any{
+		fieldManaged:           managedClient,
+		fieldVersion:           1,
+		"key_check_salt":       testKeyCheckSalt,
+		"key_check_iterations": testKeyCheckIterations,
+	})
 }
 
 func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
@@ -201,9 +218,9 @@ func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
 
 func jsonAPIDocument(resourceType string, attributes map[string]any) map[string]any {
 	return map[string]any{
-		"data": map[string]any{
-			"type":       resourceType,
-			"attributes": attributes,
+		fieldData: map[string]any{
+			fieldType:       resourceType,
+			fieldAttributes: attributes,
 		},
 	}
 }
@@ -212,11 +229,11 @@ func secretsDocument(encrypted bool, content string) map[string]any {
 	return jsonAPIDocument("secrets", map[string]any{
 		fieldEncrypted: encrypted,
 		fieldFormat:    "env",
-		"levels": map[string]any{
-			"project": map[string]any{
+		fieldLevels: map[string]any{
+			levelProject: map[string]any{
 				fieldEncrypted: encrypted,
 				fieldContent:   content,
-				"source":       testProjectSlug,
+				fieldSource:    testProjectSlug,
 			},
 		},
 	})
@@ -226,6 +243,6 @@ func encryptionKeyDocument(key map[string]any) map[string]any {
 	content, _ := json.Marshal(map[string]any{fieldKey: key})
 	return jsonAPIDocument("encryption_keys", map[string]any{
 		fieldContent: string(content),
-		fieldFormat:  "json",
+		fieldFormat:  storedJSON,
 	})
 }

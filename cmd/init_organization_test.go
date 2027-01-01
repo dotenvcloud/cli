@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	dotenv "github.com/dotenvcloud/sdk-go"
+
+	"github.com/dotenvcloud/cli/internal/ui"
 )
 
 const (
@@ -55,11 +58,11 @@ func TestPrintOrganizationsShowsEachOrganizationULID(t *testing.T) {
 	t.Setenv("DOTENV_CONFIG_DIR", t.TempDir())
 
 	for _, verbose := range []bool{false, true} {
-		buf := captureUI(t)
-		oldVerbose := authInfoVerbose
-		authInfoVerbose = verbose
-		printOrganizations(orgs)
-		authInfoVerbose = oldVerbose
+		buf := &bytes.Buffer{}
+		orig := ui.Stdout
+		ui.Stdout = buf
+		printOrganizations(orgs, verbose)
+		ui.Stdout = orig
 
 		assert.Contains(t, buf.String(), testOrgULIDA)
 		assert.NotContains(t, buf.String(), "()")

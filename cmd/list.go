@@ -13,21 +13,24 @@ import (
 
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/constants"
+	"github.com/dotenvcloud/cli/internal/hierarchy"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	listOrganization string
-	listFormat       string
-	listJSON         bool
-	listPaths        bool
-	listWithPaths    bool
-)
+type listOptions struct {
+	organization string
+	format       string
+	json         bool
+	paths        bool
+	withPaths    bool
+}
 
-var listCmd = &cobra.Command{
-	Use:   "list [resource]",
-	Short: "List resources",
-	Long: `List DotEnv resources in a hierarchical structure.
+func newListCmd() *cobra.Command {
+	opts := &listOptions{format: formatTable}
+	c := &cobra.Command{
+		Use:   "list [resource]",
+		Short: "List resources",
+		Long: `List DotEnv resources in a hierarchical structure.
 
 Note: When listing organizations:
 - OAuth authentication: Shows all organizations you belong to
@@ -41,7 +44,7 @@ Resources:
   accounts      - List configured accounts
   all           - List all resources in a flat view`,
 
-	Example: `  # List all projects in current organization
+		Example: `  # List all projects in current organization
   dotenv list projects
 
   # List targets in a specific project
@@ -54,7 +57,7 @@ Resources:
   dotenv list accounts
 
   # List projects in a specific organization
-  dotenv list projects --organization=acme-corp
+  dotenv list projects --organization=01jh2k3m4n5p6q7r8s9t0v1w2x
   
   # List all resources in a flat table
   dotenv list all
@@ -62,40 +65,42 @@ Resources:
   # List all resources as paths only
   dotenv list all --paths`,
 
-	ValidArgs: []string{resourceOrganizations, resourceProjects, resourceTargets, resourceEnvironments, resourceAccounts, resourceAll},
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		// Try to refresh organizations if needed
-		if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
-			// Don't fail the command, just warn
-			ui.PrintWarningf("Could not refresh organizations: %v", err)
-		}
-		return nil
-	},
-	RunE: runList,
-}
+		ValidArgs: []string{resourceOrganizations, resourceProjects, resourceTargets, resourceEnvironments, resourceAccounts, resourceAll},
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			// Try to refresh organizations if needed
+			if err := RefreshOrganizationsIfNeeded(cmd.Context()); err != nil {
+				// Don't fail the command, just warn
+				ui.PrintWarningf("Could not refresh organizations: %v", err)
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runList(cmd, opts, args)
+		},
+		ValidArgsFunction: listArgsCompletion,
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	listCmd.Flags().StringVar(&listOrganization, "organization", "",
-		"specify organization (overrides current account's organization)")
-	listCmd.Flags().StringVarP(&listFormat, "format", "f", "table",
+	c.Flags().StringVar(&opts.organization, "organization", opts.organization,
+		"organization ID (ULID) to list from (overrides current account's organization)")
+	c.Flags().StringVarP(&opts.format, "format", "f", opts.format,
 		"output format (table, json, yaml)")
-	listCmd.Flags().BoolVar(&listJSON, "json", false,
+	c.Flags().BoolVar(&opts.json, "json", opts.json,
 		"output as JSON (deprecated, use --format=json)")
-	listCmd.Flags().BoolVar(&listPaths, "paths", false,
+	c.Flags().BoolVar(&opts.paths, "paths", opts.paths,
 		"output full paths for easy copy/paste")
-	listCmd.Flags().BoolVar(&listWithPaths, "with-paths", false,
+	c.Flags().BoolVar(&opts.withPaths, "with-paths", opts.withPaths,
 		"include paths in JSON/YAML output")
+	return c
 }
 
-func runList(cmd *cobra.Command, args []string) error {
+func runList(cmd *cobra.Command, opts *listOptions, args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("specify a resource to list: accounts, organizations, projects, targets, environments, or all")
 	}
 
 	// Handle deprecated --json flag
-	if listJSON {
-		listFormat = formatJSON
+	if opts.json {
+		opts.format = formatJSON
 	}
 
 	resource := args[0]
@@ -103,35 +108,35 @@ func runList(cmd *cobra.Command, args []string) error {
 	// Show the active identity for resources that use the API (not for
 	// "accounts", which is local config).
 	if resource != resourceAccounts {
-		printActiveIdentity()
+		printActiveIdentityIn(opts.organization)
 	}
 
-	return dispatchListResource(cmd, resource, args)
+	return dispatchListResource(cmd, opts, resource, args)
 }
 
-func dispatchListResource(cmd *cobra.Command, resource string, args []string) error {
+func dispatchListResource(cmd *cobra.Command, opts *listOptions, resource string, args []string) error {
 	switch resource {
 	case resourceAccounts:
-		return listAccounts(cmd)
+		return listAccounts(opts)
 	case resourceOrganizations:
-		return listOrganizations(cmd)
+		return listOrganizations(cmd, opts)
 	case resourceProjects:
-		return listProjects(cmd, "")
+		return listProjects(cmd, opts)
 	case resourceTargets:
 		if len(args) < 2 {
 			return fmt.Errorf("project name required: use 'dotenv list targets <project>'")
 		}
-		return listTargets(cmd, args[1])
+		return listTargets(cmd, opts, args[1])
 	case resourceEnvironments:
-		return listEnvironmentsFromArgs(cmd, args)
+		return listEnvironmentsFromArgs(cmd, opts, args)
 	case resourceAll:
-		return listAll(cmd)
+		return listAll(cmd, opts)
 	default:
 		return fmt.Errorf("unknown resource '%s': valid resources are accounts, organizations, projects, targets, environments, all", resource)
 	}
 }
 
-func listEnvironmentsFromArgs(cmd *cobra.Command, args []string) error {
+func listEnvironmentsFromArgs(cmd *cobra.Command, opts *listOptions, args []string) error {
 	if len(args) < 2 {
 		return fmt.Errorf("project and target required: use 'dotenv list environments <project>/<target>'")
 	}
@@ -139,10 +144,10 @@ func listEnvironmentsFromArgs(cmd *cobra.Command, args []string) error {
 	if len(parts) != 2 {
 		return fmt.Errorf("invalid format '%s': expected 'project/target'", args[1])
 	}
-	return listEnvironments(cmd, parts[0], parts[1])
+	return listEnvironments(cmd, opts, parts[0], parts[1])
 }
 
-func listAccounts(_ *cobra.Command) error {
+func listAccounts(opts *listOptions) error {
 	configPath, err := config.ConfigPath()
 	if err != nil {
 		return err
@@ -165,7 +170,7 @@ func listAccounts(_ *cobra.Command) error {
 		currentName = current.Name
 	}
 
-	switch listFormat {
+	switch opts.format {
 	case formatJSON:
 		return renderAccountsJSON(am, accounts, currentName)
 	case formatYAML:
@@ -277,7 +282,7 @@ func renderAccountsTable(am *config.AccountManager, accounts []string, currentNa
 	return nil
 }
 
-func listOrganizations(cmd *cobra.Command) error {
+func listOrganizations(cmd *cobra.Command, opts *listOptions) error {
 	// Use client without org context since we're listing organizations
 	client, err := getAPIClientWithoutOrgContext()
 	if err != nil {
@@ -299,16 +304,16 @@ func listOrganizations(cmd *cobra.Command) error {
 		return nil
 	}
 
-	return renderOrgList(orgs, listFormat)
+	return renderOrgList(orgs, opts.format)
 }
 
-func listProjects(cmd *cobra.Command, _ string) error {
-	client, err := getAPIClient()
+func listProjects(cmd *cobra.Command, opts *listOptions) error {
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
 
-	// Note: organization context is already set in the client via getAPIClient()
+	// Note: organization context is already set in the client via getAPIClientFor()
 
 	ui.PrintInfof("Fetching projects...")
 
@@ -326,28 +331,28 @@ func listProjects(cmd *cobra.Command, _ string) error {
 	}
 
 	// Handle --paths flag
-	if listPaths {
+	if opts.paths {
 		for _, proj := range projects {
 			fmt.Println(proj.Slug)
 		}
 		return nil
 	}
 
-	switch listFormat {
+	switch opts.format {
 	case formatJSON:
-		return renderProjectsJSON(projects)
+		return renderProjectsJSON(projects, opts.withPaths)
 	case formatYAML:
-		renderProjectsYAML(projects)
+		renderProjectsYAML(projects, opts.withPaths)
 		return nil
 	default:
 		return renderProjectsTable(projects)
 	}
 }
 
-func renderProjectsJSON(projects []*dotenv.Project) error {
+func renderProjectsJSON(projects []*dotenv.Project, withPaths bool) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	if !listWithPaths {
+	if !withPaths {
 		return encoder.Encode(projects)
 	}
 	type projectWithPath struct {
@@ -361,11 +366,11 @@ func renderProjectsJSON(projects []*dotenv.Project) error {
 	return encoder.Encode(enhanced)
 }
 
-func renderProjectsYAML(projects []*dotenv.Project) {
+func renderProjectsYAML(projects []*dotenv.Project, withPaths bool) {
 	for _, proj := range projects {
 		fmt.Printf("- name: %s\n", proj.Name)
 		fmt.Printf("  slug: %s\n", proj.Slug)
-		if listWithPaths {
+		if withPaths {
 			fmt.Printf("  path: %s\n", proj.Slug)
 		}
 		fmt.Printf("  secrets: %d\n", proj.SecretCount)
@@ -395,8 +400,8 @@ func renderProjectsTable(projects []*dotenv.Project) error {
 	return nil
 }
 
-func listTargets(cmd *cobra.Command, projectSlug string) error {
-	client, err := getAPIClient()
+func listTargets(cmd *cobra.Command, opts *listOptions, projectSlug string) error {
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
@@ -417,28 +422,28 @@ func listTargets(cmd *cobra.Command, projectSlug string) error {
 	}
 
 	// Handle --paths flag
-	if listPaths {
+	if opts.paths {
 		for _, target := range targets {
 			fmt.Printf("%s/%s\n", projectSlug, target.Slug)
 		}
 		return nil
 	}
 
-	switch listFormat {
+	switch opts.format {
 	case formatJSON:
-		return renderTargetsJSON(targets, projectSlug)
+		return renderTargetsJSON(targets, projectSlug, opts.withPaths)
 	case formatYAML:
-		renderTargetsYAML(targets, projectSlug)
+		renderTargetsYAML(targets, projectSlug, opts.withPaths)
 		return nil
 	default:
 		return renderTargetsTable(targets)
 	}
 }
 
-func renderTargetsJSON(targets []*dotenv.Target, projectSlug string) error {
+func renderTargetsJSON(targets []*dotenv.Target, projectSlug string, withPaths bool) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	if listWithPaths {
+	if withPaths {
 		type targetWithPath struct {
 			*dotenv.Target
 			Path string `json:"path"`
@@ -455,11 +460,11 @@ func renderTargetsJSON(targets []*dotenv.Target, projectSlug string) error {
 	return encoder.Encode(targets)
 }
 
-func renderTargetsYAML(targets []*dotenv.Target, projectSlug string) {
+func renderTargetsYAML(targets []*dotenv.Target, projectSlug string, withPaths bool) {
 	for _, target := range targets {
 		fmt.Printf("- name: %s\n", target.Name)
 		fmt.Printf("  slug: %s\n", target.Slug)
-		if listWithPaths {
+		if withPaths {
 			fmt.Printf("  path: %s/%s\n", projectSlug, target.Slug)
 		}
 		if target.Description != "" {
@@ -491,8 +496,8 @@ func renderTargetsTable(targets []*dotenv.Target) error {
 	return nil
 }
 
-func listEnvironments(cmd *cobra.Command, projectSlug, targetSlug string) error {
-	client, err := getAPIClient()
+func listEnvironments(cmd *cobra.Command, opts *listOptions, projectSlug, targetSlug string) error {
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
@@ -513,28 +518,28 @@ func listEnvironments(cmd *cobra.Command, projectSlug, targetSlug string) error 
 	}
 
 	// Handle --paths flag
-	if listPaths {
+	if opts.paths {
 		for _, env := range envs {
 			fmt.Printf("%s/%s/%s\n", projectSlug, targetSlug, env.Slug)
 		}
 		return nil
 	}
 
-	switch listFormat {
+	switch opts.format {
 	case formatJSON:
-		return renderEnvsJSON(envs, projectSlug, targetSlug)
+		return renderEnvsJSON(envs, projectSlug, targetSlug, opts.withPaths)
 	case formatYAML:
-		renderEnvsYAML(envs, projectSlug, targetSlug)
+		renderEnvsYAML(envs, projectSlug, targetSlug, opts.withPaths)
 		return nil
 	default:
 		return renderEnvsTable(envs)
 	}
 }
 
-func renderEnvsJSON(envs []*dotenv.Environment, projectSlug, targetSlug string) error {
+func renderEnvsJSON(envs []*dotenv.Environment, projectSlug, targetSlug string, withPaths bool) error {
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")
-	if listWithPaths {
+	if withPaths {
 		type envWithPath struct {
 			*dotenv.Environment
 			Path string `json:"path"`
@@ -551,11 +556,11 @@ func renderEnvsJSON(envs []*dotenv.Environment, projectSlug, targetSlug string) 
 	return encoder.Encode(envs)
 }
 
-func renderEnvsYAML(envs []*dotenv.Environment, projectSlug, targetSlug string) {
+func renderEnvsYAML(envs []*dotenv.Environment, projectSlug, targetSlug string, withPaths bool) {
 	for _, env := range envs {
 		fmt.Printf("- name: %s\n", env.Name)
 		fmt.Printf("  slug: %s\n", env.Slug)
-		if listWithPaths {
+		if withPaths {
 			fmt.Printf("  path: %s/%s/%s\n", projectSlug, targetSlug, env.Slug)
 		}
 		fmt.Printf("  status: %s\n", env.Status)
@@ -598,20 +603,15 @@ type resourceInfo struct {
 	Count       int
 }
 
-func listAll(cmd *cobra.Command) error {
-	client, err := getAPIClient()
+func listAll(cmd *cobra.Command, opts *listOptions) error {
+	client, err := getAPIClientFor(opts.organization)
 	if err != nil {
 		return err
 	}
 
-	account, err := getCurrentAccount()
+	orgIdentifier, err := listOrganizationIdentifier(opts.organization)
 	if err != nil {
 		return err
-	}
-
-	orgIdentifier, err := account.GetOrganizationIdentifier()
-	if err != nil {
-		return fmt.Errorf("failed to get organization: %w", err)
 	}
 
 	ui.PrintInfof("Fetching all resources from %s...", orgIdentifier)
@@ -624,18 +624,19 @@ func listAll(cmd *cobra.Command) error {
 		return HandleAPIError(err)
 	}
 
-	if listPaths {
-		printAllPaths(cmd, client, projects)
+	root := hierarchy.NewBuilder(client).BuildProjects(cmd.Context(), orgIdentifier, projects)
+	if opts.paths {
+		printAllPaths(root)
 		return nil
 	}
 
-	resources := collectAllResources(cmd, client, projects)
+	resources := collectAllResources(root)
 	if len(resources) == 0 {
 		ui.PrintWarningf("No resources found")
 		return nil
 	}
 
-	switch listFormat {
+	switch opts.format {
 	case formatJSON:
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
@@ -648,99 +649,54 @@ func listAll(cmd *cobra.Command) error {
 	}
 }
 
-func printAllPaths(cmd *cobra.Command, client *dotenv.Client, projects []*dotenv.Project) {
-	for _, project := range projects {
-		fmt.Println(project.Slug)
-		if err := printProjectPaths(cmd, client, project); err != nil {
-			ui.PrintWarningf("%v", err)
+// listOrganizationIdentifier is the --organization value, or the current
+// account's organization.
+func listOrganizationIdentifier(organization string) (string, error) {
+	if organization != "" {
+		return organization, nil
+	}
+	account, err := getCurrentAccount()
+	if err != nil {
+		return "", err
+	}
+	orgIdentifier, err := account.GetOrganizationIdentifier()
+	if err != nil {
+		return "", fmt.Errorf("failed to get organization: %w", err)
+	}
+	return orgIdentifier, nil
+}
+
+func printAllPaths(root *hierarchy.Node) {
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		if n.Type == hierarchy.NodeTypeOrganization {
+			return nil
 		}
-	}
-}
-
-func printProjectPaths(cmd *cobra.Command, client *dotenv.Client, project *dotenv.Project) error {
-	targets, tgtResp, err := client.Targets.List(cmd.Context(), project.Slug, nil)
-	if tgtResp != nil {
-		defer tgtResp.Body.Close()
-	}
-	if err != nil {
-		return fmt.Errorf("failed to fetch targets for %s: %w", project.Slug, err)
-	}
-	for _, target := range targets {
-		fmt.Printf("%s/%s\n", project.Slug, target.Slug)
-		printTargetEnvPaths(cmd, client, project.Slug, target.Slug)
-	}
-	return nil
-}
-
-func printTargetEnvPaths(cmd *cobra.Command, client *dotenv.Client, projectSlug, targetSlug string) {
-	envs, envResp, envErr := client.Environments.List(cmd.Context(), projectSlug, targetSlug, nil)
-	if envResp != nil {
-		defer envResp.Body.Close()
-	}
-	if envErr != nil {
-		ui.PrintWarningf("Failed to fetch environments for %s/%s: %v", projectSlug, targetSlug, envErr)
-		return
-	}
-	for _, env := range envs {
-		fmt.Printf("%s/%s/%s\n", projectSlug, targetSlug, env.Slug)
-	}
-}
-
-func collectAllResources(cmd *cobra.Command, client *dotenv.Client, projects []*dotenv.Project) []resourceInfo {
-	var resources []resourceInfo
-	for _, project := range projects {
-		resources = append(resources, resourceInfo{
-			Type:  levelLabelProject,
-			Path:  project.Slug,
-			Name:  project.Name,
-			Count: project.SecretCount,
-		})
-		resources = append(resources, collectProjectTargets(cmd, client, project)...)
-	}
-	return resources
-}
-
-func collectProjectTargets(cmd *cobra.Command, client *dotenv.Client, project *dotenv.Project) []resourceInfo {
-	targets, tgtResp, err := client.Targets.List(cmd.Context(), project.Slug, nil)
-	if tgtResp != nil {
-		defer tgtResp.Body.Close()
-	}
-	if err != nil {
-		ui.PrintWarningf("Failed to fetch targets for %s: %v", project.Slug, err)
+		fmt.Println(n.Path)
+		if n.Type == hierarchy.NodeTypeProject && n.ChildrenErr != nil {
+			ui.PrintWarningf("failed to fetch targets for %s: %v", n.Path, n.ChildrenErr)
+		} else {
+			warnUnloadedChildren(n)
+		}
 		return nil
-	}
-	var resources []resourceInfo
-	for _, target := range targets {
-		resources = append(resources, resourceInfo{
-			Type:        levelLabelTarget,
-			Path:        fmt.Sprintf("%s/%s", project.Slug, target.Slug),
-			Name:        target.Name,
-			Description: target.Description,
-		})
-		resources = append(resources, collectTargetEnvs(cmd, client, project.Slug, target.Slug)...)
-	}
-	return resources
+	})
 }
 
-func collectTargetEnvs(cmd *cobra.Command, client *dotenv.Client, projectSlug, targetSlug string) []resourceInfo {
-	envs, envResp, envErr := client.Environments.List(cmd.Context(), projectSlug, targetSlug, nil)
-	if envResp != nil {
-		defer envResp.Body.Close()
-	}
-	if envErr != nil {
-		ui.PrintWarningf("Failed to fetch environments for %s/%s: %v", projectSlug, targetSlug, envErr)
-		return nil
-	}
+func collectAllResources(root *hierarchy.Node) []resourceInfo {
 	var resources []resourceInfo
-	for _, env := range envs {
-		resources = append(resources, resourceInfo{
-			Type:        levelLabelEnvironment,
-			Path:        fmt.Sprintf("%s/%s/%s", projectSlug, targetSlug, env.Slug),
-			Name:        env.Name,
-			Description: env.Description,
-			Status:      env.Status,
-		})
-	}
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		switch meta := n.Metadata.(type) {
+		case *dotenv.Project:
+			resources = append(resources, resourceInfo{Type: levelLabelProject, Path: n.Path, Name: n.Name, Count: meta.SecretCount})
+		case *dotenv.Target:
+			resources = append(resources, resourceInfo{Type: levelLabelTarget, Path: n.Path, Name: n.Name, Description: meta.Description})
+		case *dotenv.Environment:
+			resources = append(resources, resourceInfo{
+				Type: levelLabelEnvironment, Path: n.Path, Name: n.Name, Description: meta.Description, Status: meta.Status,
+			})
+		}
+		warnUnloadedChildren(n)
+		return nil
+	})
 	return resources
 }
 

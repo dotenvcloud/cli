@@ -265,14 +265,11 @@ func TestRunUpdateWithVersionFetchesTagAndConfirms(t *testing.T) {
 		prompted = message
 		return false, nil
 	}
-	t.Cleanup(func() {
-		updateConfirm = originalConfirm
-		updateVersion, updateForce, updateCheck = "", false, false
-	})
-	updateVersion, updateForce, updateCheck = testReleaseVersion, false, false
+	t.Cleanup(func() { updateConfirm = originalConfirm })
 
-	updateCmd.SetContext(t.Context())
-	require.NoError(t, runUpdate(updateCmd, nil))
+	cmd := newUpdateCmd()
+	cmd.SetContext(t.Context())
+	require.NoError(t, runUpdate(cmd, &updateOptions{version: testReleaseVersion}, nil))
 	assert.Contains(t, prompted, testReleaseVersion)
 }
 

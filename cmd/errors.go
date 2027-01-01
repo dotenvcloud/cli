@@ -27,9 +27,7 @@ func HandleAPIError(err error) error {
 		return nil
 	}
 
-	// Check for client-managed key error — either CLI's sentinel or the SDK
-	// typed sentinel exposed by F-19.
-	if errors.Is(err, ErrClientManagedKey) || errors.Is(err, dotenv.ErrClientManagedEncryption) {
+	if errors.Is(err, ErrClientManagedKey) {
 		return fmt.Errorf("this project uses client-managed encryption. " +
 			"Provide your key via --client-key=<key file>, the DOTENV_CLIENT_KEY env var, or you will be prompted for it")
 	}

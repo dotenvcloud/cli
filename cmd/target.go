@@ -10,60 +10,62 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var targetCmd = &cobra.Command{
-	Use:   resourceTarget,
-	Short: "Manage targets within a project",
-	Long:  `Create, update and delete targets. Use 'dotenv list targets <project>' to view them.`,
-	Example: `  dotenv target create my-app production
-  dotenv target update my-app production --name "Prod"
-  dotenv target delete my-app production`,
+type targetUpdateOptions struct {
+	name        string
+	description string
+	slug        string
 }
 
-var (
-	targetCreateCmd *cobra.Command
-	targetUpdateCmd *cobra.Command
-	targetDeleteCmd *cobra.Command
-)
+func newTargetCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   resourceTarget,
+		Short: "Manage targets within a project",
+		Long:  `Create, update and delete targets. Use 'dotenv list targets <project>' to view them.`,
+		Example: `  dotenv target create my-app production
+  dotenv target update my-app production --name "Prod"
+  dotenv target delete my-app production`,
+	}
 
-var (
-	targetDescription string
-	targetName        string
-	targetNewSlug     string
-	targetForce       bool
-)
-
-//nolint:gochecknoinits // cobra subcommand registration is idiomatic in init
-func init() {
-	targetCreateCmd = &cobra.Command{
+	description := ""
+	createCmd := &cobra.Command{
 		Use:   "create [project] [name]",
 		Short: "Create a target",
 		Args:  cobra.ExactArgs(2),
-		RunE:  runTargetCreate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTargetCreate(cmd, description, args)
+		},
 	}
-	targetCreateCmd.Flags().StringVar(&targetDescription, "description", "", "target description")
+	createCmd.Flags().StringVar(&description, "description", description, "target description")
 
-	targetUpdateCmd = &cobra.Command{
+	update := &targetUpdateOptions{}
+	updateCmd := &cobra.Command{
 		Use:   "update [project] [target]",
 		Short: "Update a target",
 		Args:  cobra.ExactArgs(2),
-		RunE:  runTargetUpdate,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTargetUpdate(cmd, update, args)
+		},
 	}
-	targetUpdateCmd.Flags().StringVar(&targetName, "name", "", "new target name")
-	targetUpdateCmd.Flags().StringVar(&targetDescription, "description", "", "new description")
-	targetUpdateCmd.Flags().StringVar(&targetNewSlug, "slug", "", "new slug")
+	updateCmd.Flags().StringVar(&update.name, "name", update.name, "new target name")
+	updateCmd.Flags().StringVar(&update.description, "description", update.description, "new description")
+	updateCmd.Flags().StringVar(&update.slug, "slug", update.slug, "new slug")
 
-	targetDeleteCmd = &cobra.Command{
+	force := false
+	deleteCmd := &cobra.Command{
 		Use:   "delete [project] [target]",
 		Short: "Delete a target and all of its environments and secrets",
 		Args:  cobra.ExactArgs(2),
-		RunE:  runTargetDelete,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runTargetDelete(cmd, force, args)
+		},
 	}
-	targetDeleteCmd.Flags().BoolVarP(&targetForce, "force", "f", false, "skip the confirmation prompt")
+	deleteCmd.Flags().BoolVarP(&force, "force", "f", force, "skip the confirmation prompt")
 
-	targetCmd.AddCommand(targetCreateCmd, targetUpdateCmd, targetDeleteCmd)
+	c.AddCommand(createCmd, updateCmd, deleteCmd)
+	return c
 }
 
-func runTargetCreate(cmd *cobra.Command, args []string) error {
+func runTargetCreate(cmd *cobra.Command, description string, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
@@ -72,7 +74,7 @@ func runTargetCreate(cmd *cobra.Command, args []string) error {
 
 	target, resp, err := client.Targets.Create(cmd.Context(), args[0], &dotenv.Target{
 		Name:        args[1],
-		Description: targetDescription,
+		Description: description,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -85,7 +87,7 @@ func runTargetCreate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runTargetUpdate(cmd *cobra.Command, args []string) error {
+func runTargetUpdate(cmd *cobra.Command, opts *targetUpdateOptions, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
@@ -93,9 +95,9 @@ func runTargetUpdate(cmd *cobra.Command, args []string) error {
 	}
 
 	target, resp, err := client.Targets.Update(cmd.Context(), args[0], args[1], &dotenv.Target{
-		Name:        targetName,
-		Description: targetDescription,
-		Slug:        targetNewSlug,
+		Name:        opts.name,
+		Description: opts.description,
+		Slug:        opts.slug,
 	})
 	if resp != nil {
 		defer resp.Body.Close()
@@ -108,14 +110,14 @@ func runTargetUpdate(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-func runTargetDelete(cmd *cobra.Command, args []string) error {
+func runTargetDelete(cmd *cobra.Command, force bool, args []string) error {
 	printActiveIdentity()
 	client, err := getAPIClient()
 	if err != nil {
 		return err
 	}
 
-	if !targetForce {
+	if !force {
 		confirmed, confirmErr := ui.Confirm(
 			fmt.Sprintf("Delete target %q in project %q and ALL its environments and secrets? This cannot be undone.", args[1], args[0]),
 			false,

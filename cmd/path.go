@@ -13,22 +13,24 @@ import (
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
-var (
-	pathExact  bool
-	pathRegex  bool
-	pathType   string
-	pathOutput string
-)
+type pathOptions struct {
+	exact  bool
+	regex  bool
+	kind   string
+	output string
+}
 
-var pathCmd = &cobra.Command{
-	Use:   "path <search-term>",
-	Short: "Find resources by name and get their paths",
-	Long: `Search for projects, targets, or environments by name and get their full paths.
+func newPathCmd() *cobra.Command {
+	opts := &pathOptions{kind: "all", output: "list"}
+	c := &cobra.Command{
+		Use:   "path <search-term>",
+		Short: "Find resources by name and get their paths",
+		Long: `Search for projects, targets, or environments by name and get their full paths.
     
 This command provides a quick way to find resource paths for use with other commands.
 Supports exact matching, fuzzy matching, and regular expression patterns.`,
 
-	Example: `  # Find all resources containing "prod"
+		Example: `  # Find all resources containing "prod"
   dotenv path prod
   
   # Find exact match for "production"
@@ -43,32 +45,33 @@ Supports exact matching, fuzzy matching, and regular expression patterns.`,
   # Get first match only
   dotenv path myapp --output=first`,
 
-	Args: cobra.ExactArgs(1),
-	RunE: runPath,
-}
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runPath(cmd, opts, args)
+		},
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
-	pathCmd.Flags().BoolVar(&pathExact, "exact", false,
+	c.Flags().BoolVar(&opts.exact, "exact", opts.exact,
 		"match exact names only")
-	pathCmd.Flags().BoolVar(&pathRegex, "regex", false,
+	c.Flags().BoolVar(&opts.regex, "regex", opts.regex,
 		"treat search term as regex pattern")
-	pathCmd.Flags().StringVar(&pathType, "type", "all",
+	c.Flags().StringVar(&opts.kind, "type", opts.kind,
 		"resource type to search (all, project, target, environment)")
-	pathCmd.Flags().StringVar(&pathOutput, "output", "list",
+	c.Flags().StringVar(&opts.output, "output", opts.output,
 		"output format (list, first, count)")
+	return c
 }
 
-func runPath(cmd *cobra.Command, args []string) error {
+func runPath(cmd *cobra.Command, opts *pathOptions, args []string) error {
 	printActiveIdentity()
 
 	searchTerm := args[0]
-	if pathExact && pathRegex {
+	if opts.exact && opts.regex {
 		return fmt.Errorf("cannot use both --exact and --regex")
 	}
 
 	var searchRegex *regexp.Regexp
-	if pathRegex {
+	if opts.regex {
 		var err error
 		searchRegex, err = regexp.Compile(searchTerm)
 		if err != nil {
@@ -81,26 +84,26 @@ func runPath(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	matches, err := searchResources(cmd.Context(), client, searchTerm, searchRegex)
+	matches, err := searchResources(cmd.Context(), client, pathQuery{term: searchTerm, regex: searchRegex, exact: opts.exact})
 	if err != nil {
 		return err
 	}
 
-	if pathType != resourceAll {
+	if opts.kind != resourceAll {
 		filtered := []resourceMatch{}
 		for _, match := range matches {
-			if strings.EqualFold(match.Type, pathType) {
+			if strings.EqualFold(match.Type, opts.kind) {
 				filtered = append(filtered, match)
 			}
 		}
 		matches = filtered
 	}
 
-	return printPathMatches(matches, searchTerm)
+	return printPathMatches(matches, searchTerm, opts.output)
 }
 
-func printPathMatches(matches []resourceMatch, searchTerm string) error {
-	switch pathOutput {
+func printPathMatches(matches []resourceMatch, searchTerm, output string) error {
+	switch output {
 	case "first":
 		if len(matches) == 0 {
 			return fmt.Errorf("no matches found")
@@ -126,7 +129,7 @@ type resourceMatch struct {
 	Name string
 }
 
-func searchResources(ctx context.Context, client *dotenv.Client, searchTerm string, searchRegex *regexp.Regexp) ([]resourceMatch, error) {
+func searchResources(ctx context.Context, client *dotenv.Client, query pathQuery) ([]resourceMatch, error) {
 	projects, projResp, err := client.Projects.List(ctx, nil)
 	if projResp != nil {
 		defer projResp.Body.Close()
@@ -137,21 +140,21 @@ func searchResources(ctx context.Context, client *dotenv.Client, searchTerm stri
 
 	matches := []resourceMatch{}
 	for _, project := range projects {
-		if matchesSearch(project.Name, project.Slug, searchTerm, searchRegex) {
+		if query.matches(project.Name, project.Slug) {
 			matches = append(matches, resourceMatch{
 				Type: levelLabelProject,
 				Path: project.Slug,
 				Name: project.Name,
 			})
 		}
-		matches = append(matches, searchProjectTargets(ctx, client, project, searchTerm, searchRegex)...)
+		matches = append(matches, searchProjectTargets(ctx, client, project, query)...)
 	}
 	return matches, nil
 }
 
 func searchProjectTargets(
 	ctx context.Context, client *dotenv.Client, project *dotenv.Project,
-	searchTerm string, searchRegex *regexp.Regexp,
+	query pathQuery,
 ) []resourceMatch {
 	targets, tgtResp, err := client.Targets.List(ctx, project.Slug, nil)
 	if tgtResp != nil {
@@ -163,21 +166,21 @@ func searchProjectTargets(
 	}
 	var matches []resourceMatch
 	for _, target := range targets {
-		if matchesSearch(target.Name, target.Slug, searchTerm, searchRegex) {
+		if query.matches(target.Name, target.Slug) {
 			matches = append(matches, resourceMatch{
 				Type: levelLabelTarget,
 				Path: fmt.Sprintf("%s/%s", project.Slug, target.Slug),
 				Name: target.Name,
 			})
 		}
-		matches = append(matches, searchTargetEnvs(ctx, client, project.Slug, target.Slug, searchTerm, searchRegex)...)
+		matches = append(matches, searchTargetEnvs(ctx, client, project.Slug, target.Slug, query)...)
 	}
 	return matches
 }
 
 func searchTargetEnvs(
 	ctx context.Context, client *dotenv.Client,
-	projectSlug, targetSlug, searchTerm string, searchRegex *regexp.Regexp,
+	projectSlug, targetSlug string, query pathQuery,
 ) []resourceMatch {
 	envs, envResp, err := client.Environments.List(ctx, projectSlug, targetSlug, nil)
 	if envResp != nil {
@@ -189,7 +192,7 @@ func searchTargetEnvs(
 	}
 	var matches []resourceMatch
 	for _, env := range envs {
-		if matchesSearch(env.Name, env.Slug, searchTerm, searchRegex) {
+		if query.matches(env.Name, env.Slug) {
 			matches = append(matches, resourceMatch{
 				Type: levelLabelEnvironment,
 				Path: fmt.Sprintf("%s/%s/%s", projectSlug, targetSlug, env.Slug),
@@ -200,20 +203,28 @@ func searchTargetEnvs(
 	return matches
 }
 
-func matchesSearch(name, slug, searchTerm string, searchRegex *regexp.Regexp) bool {
+// pathQuery is what path searches for: a regex, an exact name or slug, or a
+// case-insensitive substring.
+type pathQuery struct {
+	term  string
+	regex *regexp.Regexp
+	exact bool
+}
+
+func (q pathQuery) matches(name, slug string) bool {
 	// Handle regex search
-	if searchRegex != nil {
-		return searchRegex.MatchString(name) || searchRegex.MatchString(slug)
+	if q.regex != nil {
+		return q.regex.MatchString(name) || q.regex.MatchString(slug)
 	}
 
 	// Handle exact match
-	if pathExact {
-		searchLower := strings.ToLower(searchTerm)
+	if q.exact {
+		searchLower := strings.ToLower(q.term)
 		return strings.EqualFold(name, searchLower) || strings.EqualFold(slug, searchLower)
 	}
 
 	// Handle fuzzy match (case-insensitive contains)
-	searchLower := strings.ToLower(searchTerm)
+	searchLower := strings.ToLower(q.term)
 	return strings.Contains(strings.ToLower(name), searchLower) ||
 		strings.Contains(strings.ToLower(slug), searchLower)
 }

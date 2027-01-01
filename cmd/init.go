@@ -17,14 +17,16 @@ import (
 	"github.com/dotenvcloud/cli/internal/utils"
 )
 
-var (
-	initForce bool
-)
+type initOptions struct {
+	force bool
+}
 
-var initCmd = &cobra.Command{
-	Use:   "init",
-	Short: "Initialize DotEnv CLI configuration",
-	Long: `Initialize DotEnv CLI by creating a configuration file and setting up
+func newInitCmd() *cobra.Command {
+	opts := &initOptions{}
+	c := &cobra.Command{
+		Use:   "init",
+		Short: "Initialize DotEnv CLI configuration",
+		Long: `Initialize DotEnv CLI by creating a configuration file and setting up
 your first account. This command will guide you through:
 
 - API authentication
@@ -32,36 +34,37 @@ your first account. This command will guide you through:
 - Telemetry preferences
 - Default settings`,
 
-	Example: `  # Initialize with interactive prompts
+		Example: `  # Initialize with interactive prompts
   dotenv init
 
   # Initialize and overwrite existing configuration
   dotenv init --force`,
 
-	RunE: runInit,
-}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runInit(cmd, opts, args)
+		},
+	}
 
-//nolint:gochecknoinits // cobra subcommand flag registration is idiomatic in init
-func init() {
 	// Add flags specific to init command
-	initCmd.Flags().BoolVar(&initForce, "force", false, "overwrite existing configuration")
+	c.Flags().BoolVar(&opts.force, "force", opts.force, "overwrite existing configuration")
+	return c
 }
 
-func runInit(cmd *cobra.Command, _ []string) error {
+func runInit(cmd *cobra.Command, opts *initOptions, _ []string) error {
 	configPath, err := config.ConfigPath()
 	if err != nil {
 		return fmt.Errorf("failed to get config path: %w", err)
 	}
 
 	loader := config.NewLoader(configPath)
-	ok, confirmErr := confirmInitOverwrite(loader, configPath)
+	ok, confirmErr := confirmInitOverwrite(loader, configPath, opts.force)
 	if !ok || confirmErr != nil {
 		return confirmErr
 	}
 
 	cfg := config.DefaultConfig()
 	ui.PrintInfof("Welcome to DotEnv CLI setup!")
-	fmt.Println()
+	fmt.Fprintln(ui.Stderr)
 
 	apiURL, err := promptAPIURL()
 	if err != nil {
@@ -88,8 +91,8 @@ func runInit(cmd *cobra.Command, _ []string) error {
 	return runInitAPIKeyAuth(cmd, configPath, apiURL)
 }
 
-func confirmInitOverwrite(loader *config.Loader, configPath string) (bool, error) {
-	if !loader.Exists() || initForce {
+func confirmInitOverwrite(loader *config.Loader, configPath string, force bool) (bool, error) {
+	if !loader.Exists() || force {
 		return true, nil
 	}
 	ui.PrintWarningf("Configuration already exists at %s", configPath)
@@ -170,8 +173,8 @@ func runInitBrowserAuth(cmd *cobra.Command, loader *config.Loader, cfg *config.C
 func printDeferredLoginNextSteps(configPath string) {
 	ui.PrintSuccessf("Configuration saved to %s", configPath)
 	ui.PrintInfof("Next steps:")
-	fmt.Println("1. Run 'dotenv login' to authenticate")
-	fmt.Println("2. Run 'dotenv pull <project>' to fetch your secrets")
+	fmt.Fprintln(ui.Stderr, "1. Run 'dotenv login' to authenticate")
+	fmt.Fprintln(ui.Stderr, "2. Run 'dotenv pull <project>' to fetch your secrets")
 }
 
 func runInitAPIKeyAuth(cmd *cobra.Command, configPath, apiURL string) error {

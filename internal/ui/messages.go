@@ -10,43 +10,67 @@ import (
 	"github.com/spf13/viper"
 )
 
-// Stdout is the destination for Print* helpers. Defaults to os.Stdout; tests
-// swap to a buffer to capture output.
+// Stdout receives a command's own output. Defaults to os.Stdout; tests swap it.
 var Stdout io.Writer = os.Stdout
 
-// Stderr is the destination for PrintError. Defaults to os.Stderr; tests swap.
+// Stderr receives status messages, so they never mix with the output on
+// Stdout. Defaults to os.Stderr; tests swap it.
 var Stderr io.Writer = os.Stderr
+
+func printLinef(w io.Writer, icon, format string, args ...any) {
+	fmt.Fprintf(w, "%s %s\n", icon, fmt.Sprintf(format, args...))
+}
 
 // PrintSuccessf prints a success message
 func PrintSuccessf(format string, args ...any) {
 	if !viper.GetBool("quiet") {
-		fmt.Fprintf(Stdout, "%s %s\n", Success("✓"), fmt.Sprintf(format, args...))
+		printLinef(Stderr, Success("✓"), format, args...)
 	}
 }
 
 // PrintErrorf prints an error message
 func PrintErrorf(format string, args ...any) {
-	fmt.Fprintf(Stderr, "%s %s\n", Error("✗"), fmt.Sprintf(format, args...))
+	printLinef(Stderr, Error("✗"), format, args...)
 }
 
 // PrintWarningf prints a warning message
 func PrintWarningf(format string, args ...any) {
 	if !viper.GetBool("quiet") {
-		fmt.Fprintf(Stdout, "%s %s\n", Warning("!"), fmt.Sprintf(format, args...))
+		printLinef(Stderr, Warning("!"), format, args...)
 	}
 }
 
 // PrintInfof prints an info message
 func PrintInfof(format string, args ...any) {
 	if !viper.GetBool("quiet") {
-		fmt.Fprintf(Stdout, "%s %s\n", Info("ℹ"), fmt.Sprintf(format, args...))
+		printLinef(Stderr, Info("ℹ"), format, args...)
 	}
 }
 
 // PrintDebugf prints a debug message
 func PrintDebugf(format string, args ...any) {
 	if viper.GetBool("debug") {
-		fmt.Fprintf(Stdout, "%s %s\n", "[DEBUG]", fmt.Sprintf(format, args...))
+		printLinef(Stderr, "[DEBUG]", format, args...)
+	}
+}
+
+// OutSuccessf, OutInfof and OutWarningf print a heading or flagged value of a
+// command's own output to Stdout, styled like the status messages.
+func OutSuccessf(format string, args ...any) {
+	if !viper.GetBool("quiet") {
+		printLinef(Stdout, Success("✓"), format, args...)
+	}
+}
+
+func OutInfof(format string, args ...any) {
+	if !viper.GetBool("quiet") {
+		printLinef(Stdout, Info("ℹ"), format, args...)
+	}
+}
+
+func OutWarningf(format string, args ...any) {
+	if !viper.GetBool("quiet") {
+		printLinef(Stdout, Warning("!"), format, args...)
 	}
 }
 
