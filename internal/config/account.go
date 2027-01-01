@@ -28,6 +28,22 @@ type Account struct {
 	// For API Key accounts
 	Organization          *OrgInfo   `yaml:"organization,omitempty"`
 	OrganizationFetchedAt *time.Time `yaml:"organization_fetched_at,omitempty"`
+
+	// unreadableAuth is the stored auth of an account whose credentials could
+	// not be read; it is written back unchanged until the account logs in again.
+	unreadableAuth *AuthData
+}
+
+// CredentialsUnreadable reports whether the account's saved credentials could
+// not be read, so the user must log in again for it.
+func (a *Account) CredentialsUnreadable() bool {
+	return a.unreadableAuth != nil && a.GetToken() == ""
+}
+
+// UnreadableCredentialsError is the error for using an account whose saved
+// credentials could not be read.
+func UnreadableCredentialsError(name string) error {
+	return fmt.Errorf("could not read the saved credentials for account '%s'; log in again for that account with 'dotenv login'", name)
 }
 
 // OrgInfo represents organization information

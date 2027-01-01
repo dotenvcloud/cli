@@ -20,6 +20,7 @@ const (
 	EnvQuiet         = "DOTENV_QUIET"
 	EnvTLSSkipVerify = "DOTENV_TLS_SKIP_VERIFY"
 	EnvConfigDir     = "DOTENV_CONFIG_DIR"
+	EnvNoKeychain    = "DOTENV_NO_KEYCHAIN"
 	// EnvClientKey is the env var name holding a client-managed encryption key
 	// VALUE (not a path). Consulted only when a client key is actually needed.
 	EnvClientKey = "DOTENV_CLIENT_KEY"

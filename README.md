@@ -197,7 +197,7 @@ Use "dotenv [command] --help" for more information about a command.
 
 ## 🔧 Configuration
 
-Configuration is stored in `~/.dotenv/config.yaml`:
+Configuration is stored in `~/.dotenv/config.yaml`. Saved credentials go to the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service); without one, or with `DOTENV_NO_KEYCHAIN=true`, they are saved encrypted in the config file, readable only by you.
 
 ```yaml
 version: "1.0"

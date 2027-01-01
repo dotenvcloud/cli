@@ -60,6 +60,7 @@ func NewTestConfig(t testing.TB) *TestConfig {
 	t.Setenv("HOME", tempDir)
 	t.Setenv("USERPROFILE", tempDir) // Windows fallback.
 	t.Setenv("DOTENV_API_KEY", "")   // Don't leak real env API keys.
+	t.Setenv(config.EnvNoKeychain, "true")
 
 	return &TestConfig{
 		TempDir:    tempDir,

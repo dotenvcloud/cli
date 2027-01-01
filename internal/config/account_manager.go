@@ -69,9 +69,10 @@ func (am *AccountManager) create(name, apiURL, authType string, updates map[stri
 	}
 
 	return am.mutate(func(cfg *Config) error {
-		if _, exists := cfg.Accounts[name]; exists {
+		if existing, exists := cfg.Accounts[name]; exists && !existing.CredentialsUnreadable() {
 			return fmt.Errorf("account name already exists: %s", name)
 		}
+		delete(cfg.Accounts, name)
 
 		account := &Account{
 			Name:      name,
@@ -190,6 +191,9 @@ func applyComplexField(account *Account, key string, value any) bool {
 	switch key {
 	case accountFieldAuth:
 		if v, ok := value.(AuthData); ok {
+			if v.KeychainID == "" {
+				v.KeychainID = account.Auth.KeychainID
+			}
 			account.Auth = v
 			return true
 		}

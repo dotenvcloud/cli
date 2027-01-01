@@ -163,7 +163,7 @@ func TestFullWorkflow(t *testing.T) {
 		require.NoError(t, json.Unmarshal(findCall(t, server, http.MethodPost, orgPath("/secrets/store")).Body, &body))
 		assert.Equal(t, mocks.DefaultProjectSlug, body.Project)
 		assert.Equal(t, targetProduction, body.Target)
-		decrypted, err := dotenv.DecryptWithProjectKey(body.Content, mocks.DefaultEncryptionKey)
+		decrypted, err := dotenv.DecryptWithLegacyProjectKey(body.Content, mocks.DefaultEncryptionKey) //nolint:staticcheck // key without a salt
 		require.NoError(t, err)
 		assert.Equal(t, string(pushed), decrypted)
 	})

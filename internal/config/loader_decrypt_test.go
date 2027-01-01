@@ -17,6 +17,7 @@ const storedFixture = "dotenv_dev_fixture"
 
 func saveAPIKeyAccount(t *testing.T) string {
 	t.Helper()
+	t.Setenv(EnvNoKeychain, "true")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := DefaultConfig()
 	require.NoError(t, cfg.AddAccount(devAccount, &Account{
@@ -55,33 +56,42 @@ func TestSaveEncryptsAPIKeyAndLoadDecryptsIt(t *testing.T) {
 	assert.Equal(t, storedFixture, cfg.Accounts[devAccount].Auth.APIKey)
 }
 
-func TestLoadFailsWhenStoredAPIKeyCannotBeDecrypted(t *testing.T) {
+func TestLoadSkipsAnAccountWhoseStoredAPIKeyCannotBeDecrypted(t *testing.T) {
+	freshKeychain(t)
 	path := saveAPIKeyAccount(t)
 	rewriteStoredAccount(t, path, func(a *Account) { a.Auth.APIKey = base64.StdEncoding.EncodeToString([]byte("not a ciphertext")) })
+	stderr := captureStderr(t)
 
 	cfg, err := NewLoader(path).Load()
 
-	assert.Nil(t, cfg)
-	require.ErrorContains(t, err, "failed to decrypt API key for account "+devAccount)
+	require.NoError(t, err)
+	account := cfg.Accounts[devAccount]
+	assert.True(t, account.CredentialsUnreadable())
+	assert.Contains(t, stderr.String(), devAccount)
 }
 
-func TestLoadFailsForAPIKeyAccountWhenHomeChanges(t *testing.T) {
+func TestLoadSkipsAnAPIKeyAccountWhenHomeChanges(t *testing.T) {
+	freshKeychain(t)
 	path := saveAPIKeyAccount(t)
 	t.Setenv("HOME", t.TempDir())
+	_ = captureStderr(t)
 
-	_, err := NewLoader(path).Load()
+	cfg, err := NewLoader(path).Load()
 
-	require.ErrorContains(t, err, "failed to decrypt API key for account "+devAccount)
+	require.NoError(t, err)
+	account := cfg.Accounts[devAccount]
+	assert.True(t, account.CredentialsUnreadable())
 }
 
 func TestLoadKeepsOAuthTokensThatCannotBeDecrypted(t *testing.T) {
+	t.Setenv(EnvNoKeychain, "true")
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := DefaultConfig()
 	require.NoError(t, cfg.AddAccount(devAccount, &Account{
 		AuthType:      constants.AuthTypeOAuth,
 		APIURL:        updateTestAPIURL,
 		Organizations: []OrgInfo{{ULID: updateTestOrg}},
-		Auth:          AuthData{AccessToken: "access-fixture", RefreshToken: "refresh-fixture"},
+		Auth:          AuthData{AccessToken: accessFixture, RefreshToken: refreshFixture},
 	}))
 	require.NoError(t, NewLoader(path).Save(cfg))
 	rewriteStoredAccount(t, path, func(a *Account) {

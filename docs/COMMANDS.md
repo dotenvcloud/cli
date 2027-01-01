@@ -64,7 +64,7 @@ dotenv login [flags]
 2. Opens browser to authorization page
 3. User selects organizations
 4. Receives API tokens
-5. Stores encrypted credentials
+5. Saves the credentials in the OS keychain (or encrypted in the config file when no keychain is available)
 
 **Example:**
 ```bash

@@ -177,7 +177,8 @@ func runKeyRotate(cmd *cobra.Command, args []string) error {
 // ("", false, nil) when it cannot be decrypted with the supplied key (the caller
 // should skip it), or an error for unrecoverable failures. Plaintext stays local.
 func reencryptVersion(
-	content, oldKeyValue, currentDataKey string,
+	content, oldKeyValue string,
+	current *projectCipher,
 	hist *dotenv.EncryptionKeyVersion,
 ) (cipher string, decrypted bool, err error) {
 	plaintext, derr := decryptUnderOldKey(content, oldKeyValue, hist)
@@ -185,7 +186,7 @@ func reencryptVersion(
 		return "", false, nil // undecryptable with the supplied key — caller skips
 	}
 
-	cipher, eerr := dotenv.Encrypt(plaintext, []byte(currentDataKey))
+	cipher, eerr := current.encrypt(plaintext)
 	if eerr != nil {
 		return "", false, fmt.Errorf("failed to re-encrypt: %w", eerr)
 	}
@@ -222,11 +223,11 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	currentDataKey, err := current.dataKey()
+	currentCipher, err := current.cipher()
 	if err != nil {
 		return err
 	}
-	currentProofs, err := dotenv.DeriveKeyProofs(current.key, current.proofSalt, current.proofIters)
+	currentProof, err := dotenv.DeriveKeyProof(current.key, current.proofSalt, current.proofIters)
 	if err != nil {
 		return fmt.Errorf("failed to derive the current key proof: %w", err)
 	}
@@ -271,7 +272,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 				resolvedOld[p.KeyVersion] = oldKeyValue
 			}
 
-			cipher, decrypted, rerr := reencryptVersion(p.Content, oldKeyValue, currentDataKey, byVersion[p.KeyVersion])
+			cipher, decrypted, rerr := reencryptVersion(p.Content, oldKeyValue, currentCipher, byVersion[p.KeyVersion])
 			if rerr != nil {
 				return fmt.Errorf("version %d (key v%s): %w", p.ID, p.KeyVersion, rerr)
 			}
@@ -289,7 +290,7 @@ func runKeyReencryptHistory(cmd *cobra.Command, args []string) error {
 			)
 		}
 
-		updated, left, subResp, serr := client.Encryption.SubmitReencryptedHistoryWithProofs(ctx, project, batch, currentProofs)
+		updated, left, subResp, serr := client.Encryption.SubmitReencryptedHistory(ctx, project, batch, currentProof)
 		if subResp != nil {
 			subResp.Body.Close()
 		}
