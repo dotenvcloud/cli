@@ -105,6 +105,15 @@ func TestResolveOldClientKey(t *testing.T) {
 		require.Equal(t, correct, key)
 	})
 
+	t.Run("treats a proof in an older format as nothing to check against", func(t *testing.T) {
+		withOldProof := oldKeyDescriptor()
+		withOldProof.KeyCheck = "c29tZSBvbGRlciBwcm9vZiBmb3JtYXQ="
+
+		key, err := resolveOldClientKey("1", withOldProof, "", []string{correctFile}, noPrompt)
+		require.NoError(t, err)
+		require.Equal(t, correct, key)
+	})
+
 	t.Run("accepts the first candidate when there is nothing to check against", func(t *testing.T) {
 		key, err := resolveOldClientKey("1", oldKeyDescriptor(), "", []string{keyFile(t, "anything")}, noPrompt)
 		require.NoError(t, err)

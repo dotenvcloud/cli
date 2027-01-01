@@ -212,7 +212,7 @@ func readKeyFile(flag, path, alternatives string) (string, error) {
 // key version. Candidates (key files, from repeatable --old-key flags) are
 // tried first, then the interactive prompt. A key is
 // accepted only if it decrypts sample, a ciphertext under that key version.
-// Without a usable sample, a proof served by an older server is checked
+// Without a usable sample, a v2 proof served by an older server is checked
 // instead, and with neither the first resolvable candidate is accepted
 // (AES-GCM authentication is the backstop). No env-var tier on purpose: a stale
 // DOTENV_CLIENT_KEY must never silently masquerade as an old key.
@@ -228,7 +228,7 @@ func resolveOldClientKey(
 			_, err := decryptUnderOldKey(sample, value, hist)
 			return err == nil, nil
 		}
-		if hist == nil || hist.KeyCheck == "" {
+		if hist == nil || !strings.HasPrefix(hist.KeyCheck, "v2:") {
 			return true, nil
 		}
 		return dotenv.VerifyKeyProof(value, hist.KeyCheckSalt, hist.KeyCheckIterations, hist.KeyCheck)
