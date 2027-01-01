@@ -12,6 +12,7 @@ import (
 	"github.com/dotenvcloud/cli/internal/auth"
 	"github.com/dotenvcloud/cli/internal/client"
 	"github.com/dotenvcloud/cli/internal/config"
+	"github.com/dotenvcloud/cli/internal/hierarchy"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -202,4 +203,23 @@ func printActiveIdentity() {
 	if err := displayAccountInfo(); err != nil {
 		ui.PrintWarningf("Could not display account info: %v", err)
 	}
+}
+
+// warnUnloadedChildren warns when n's targets or environments failed to load.
+func warnUnloadedChildren(n *hierarchy.Node) {
+	if n.ChildrenErr == nil {
+		return
+	}
+	children := resourceTargets
+	if n.Type == hierarchy.NodeTypeTarget {
+		children = resourceEnvironments
+	}
+	ui.PrintWarningf("Failed to fetch %s for %s: %v", children, n.Path, n.ChildrenErr)
+}
+
+func warnAllUnloadedChildren(root *hierarchy.Node) {
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		warnUnloadedChildren(n)
+		return nil
+	})
 }

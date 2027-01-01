@@ -13,6 +13,7 @@ import (
 
 	"github.com/dotenvcloud/cli/internal/config"
 	"github.com/dotenvcloud/cli/internal/constants"
+	"github.com/dotenvcloud/cli/internal/hierarchy"
 	"github.com/dotenvcloud/cli/internal/ui"
 )
 
@@ -624,12 +625,13 @@ func listAll(cmd *cobra.Command) error {
 		return HandleAPIError(err)
 	}
 
+	root := hierarchy.NewBuilder(client).BuildProjects(cmd.Context(), orgIdentifier, projects)
 	if listPaths {
-		printAllPaths(cmd, client, projects)
+		printAllPaths(root)
 		return nil
 	}
 
-	resources := collectAllResources(cmd, client, projects)
+	resources := collectAllResources(root)
 	if len(resources) == 0 {
 		ui.PrintWarningf("No resources found")
 		return nil
@@ -648,99 +650,37 @@ func listAll(cmd *cobra.Command) error {
 	}
 }
 
-func printAllPaths(cmd *cobra.Command, client *dotenv.Client, projects []*dotenv.Project) {
-	for _, project := range projects {
-		fmt.Println(project.Slug)
-		if err := printProjectPaths(cmd, client, project); err != nil {
-			ui.PrintWarningf("%v", err)
+func printAllPaths(root *hierarchy.Node) {
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		if n.Type == hierarchy.NodeTypeOrganization {
+			return nil
 		}
-	}
-}
-
-func printProjectPaths(cmd *cobra.Command, client *dotenv.Client, project *dotenv.Project) error {
-	targets, tgtResp, err := client.Targets.List(cmd.Context(), project.Slug, nil)
-	if tgtResp != nil {
-		defer tgtResp.Body.Close()
-	}
-	if err != nil {
-		return fmt.Errorf("failed to fetch targets for %s: %w", project.Slug, err)
-	}
-	for _, target := range targets {
-		fmt.Printf("%s/%s\n", project.Slug, target.Slug)
-		printTargetEnvPaths(cmd, client, project.Slug, target.Slug)
-	}
-	return nil
-}
-
-func printTargetEnvPaths(cmd *cobra.Command, client *dotenv.Client, projectSlug, targetSlug string) {
-	envs, envResp, envErr := client.Environments.List(cmd.Context(), projectSlug, targetSlug, nil)
-	if envResp != nil {
-		defer envResp.Body.Close()
-	}
-	if envErr != nil {
-		ui.PrintWarningf("Failed to fetch environments for %s/%s: %v", projectSlug, targetSlug, envErr)
-		return
-	}
-	for _, env := range envs {
-		fmt.Printf("%s/%s/%s\n", projectSlug, targetSlug, env.Slug)
-	}
-}
-
-func collectAllResources(cmd *cobra.Command, client *dotenv.Client, projects []*dotenv.Project) []resourceInfo {
-	var resources []resourceInfo
-	for _, project := range projects {
-		resources = append(resources, resourceInfo{
-			Type:  levelLabelProject,
-			Path:  project.Slug,
-			Name:  project.Name,
-			Count: project.SecretCount,
-		})
-		resources = append(resources, collectProjectTargets(cmd, client, project)...)
-	}
-	return resources
-}
-
-func collectProjectTargets(cmd *cobra.Command, client *dotenv.Client, project *dotenv.Project) []resourceInfo {
-	targets, tgtResp, err := client.Targets.List(cmd.Context(), project.Slug, nil)
-	if tgtResp != nil {
-		defer tgtResp.Body.Close()
-	}
-	if err != nil {
-		ui.PrintWarningf("Failed to fetch targets for %s: %v", project.Slug, err)
+		fmt.Println(n.Path)
+		if n.Type == hierarchy.NodeTypeProject && n.ChildrenErr != nil {
+			ui.PrintWarningf("failed to fetch targets for %s: %v", n.Path, n.ChildrenErr)
+		} else {
+			warnUnloadedChildren(n)
+		}
 		return nil
-	}
-	var resources []resourceInfo
-	for _, target := range targets {
-		resources = append(resources, resourceInfo{
-			Type:        levelLabelTarget,
-			Path:        fmt.Sprintf("%s/%s", project.Slug, target.Slug),
-			Name:        target.Name,
-			Description: target.Description,
-		})
-		resources = append(resources, collectTargetEnvs(cmd, client, project.Slug, target.Slug)...)
-	}
-	return resources
+	})
 }
 
-func collectTargetEnvs(cmd *cobra.Command, client *dotenv.Client, projectSlug, targetSlug string) []resourceInfo {
-	envs, envResp, envErr := client.Environments.List(cmd.Context(), projectSlug, targetSlug, nil)
-	if envResp != nil {
-		defer envResp.Body.Close()
-	}
-	if envErr != nil {
-		ui.PrintWarningf("Failed to fetch environments for %s/%s: %v", projectSlug, targetSlug, envErr)
-		return nil
-	}
+func collectAllResources(root *hierarchy.Node) []resourceInfo {
 	var resources []resourceInfo
-	for _, env := range envs {
-		resources = append(resources, resourceInfo{
-			Type:        levelLabelEnvironment,
-			Path:        fmt.Sprintf("%s/%s/%s", projectSlug, targetSlug, env.Slug),
-			Name:        env.Name,
-			Description: env.Description,
-			Status:      env.Status,
-		})
-	}
+	_ = root.Walk(func(n *hierarchy.Node) error {
+		switch meta := n.Metadata.(type) {
+		case *dotenv.Project:
+			resources = append(resources, resourceInfo{Type: levelLabelProject, Path: n.Path, Name: n.Name, Count: meta.SecretCount})
+		case *dotenv.Target:
+			resources = append(resources, resourceInfo{Type: levelLabelTarget, Path: n.Path, Name: n.Name, Description: meta.Description})
+		case *dotenv.Environment:
+			resources = append(resources, resourceInfo{
+				Type: levelLabelEnvironment, Path: n.Path, Name: n.Name, Description: meta.Description, Status: meta.Status,
+			})
+		}
+		warnUnloadedChildren(n)
+		return nil
+	})
 	return resources
 }
 

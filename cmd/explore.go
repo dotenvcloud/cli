@@ -67,6 +67,7 @@ func runExplore(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	warnAllUnloadedChildren(startNode)
 
 	explorer := interactive.NewExplorer(startNode, builder, client)
 	return runExplorerLoop(ctx, cmd, explorer, client)

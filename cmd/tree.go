@@ -119,6 +119,8 @@ func runTree(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to build hierarchy: %w", err)
 	}
 
+	warnAllUnloadedChildren(root)
+
 	// Sort the tree for consistent output
 	root.SortChildren()
 

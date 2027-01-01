@@ -37,6 +37,12 @@ const (
 	managedClient          = "client"
 	fieldManaged           = "managed"
 	fieldData              = "data"
+	fieldType              = "type"
+	fieldAttributes        = "attributes"
+	fieldSlug              = "slug"
+	fieldName              = "name"
+	fieldStatus            = "status"
+	fieldDescription       = "description"
 	fieldLevels            = "levels"
 	fieldSource            = "source"
 	levelProject           = "project"
@@ -213,8 +219,8 @@ func writePullTestConfig(t *testing.T, tc *helpers.TestConfig, apiURL string) {
 func jsonAPIDocument(resourceType string, attributes map[string]any) map[string]any {
 	return map[string]any{
 		fieldData: map[string]any{
-			"type":       resourceType,
-			"attributes": attributes,
+			fieldType:       resourceType,
+			fieldAttributes: attributes,
 		},
 	}
 }
